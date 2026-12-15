@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "懒加载工具",
+    "description": "把不常用的工具 schema 移出模型上下文，并提供 tool_search 让模型按需加载。",
+    "detail": "README.md"
+  }
+}

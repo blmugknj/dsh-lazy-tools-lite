@@ -1,0 +1,95 @@
+# Lazy tools (dsh-lazy-tools-lite)
+
+Per-agent deferred tool loading for DeepSeek Harness (DSH). Keeps the long tail of plugin tool schemas out of the model-facing surface until the model asks for them, while preserving a resident core for everyday actions and interaction.
+
+## Features
+
+- Hide tools per agent with `ctx.tools.restrict({ deny })`; hidden tools stay registered and become callable on demand.
+- Two meta tools: `tool_search` for discovery/activation and `defer_execute_tool` for activation by exact name.
+- Keyword search returns ranked summaries only (default 5, max 20), so a broad query cannot silently flood the context.
+- Deactivate or reset activated tools; late-registered tools are adopted on `tools/change`.
+- Zero runtime dependencies; no restart or session reload is needed after activation.
+
+## Compatibility
+
+| Component | Supported |
+|---|---|
+| DSH | `^0.3.0-rc.2` (verified on 0.3.0-rc.2) |
+| Node.js (tests/development) | >= 20 |
+| Runtime dependencies | none |
+
+### Modes
+
+| Mode | Behavior |
+|---|---|
+| Standard tool-surface agents | The per-agent restriction hides deferred tools. The injected prompt directs the model to `tool_search`. |
+| `run_code`-only presets such as Deep PTC | The model-facing catalog is compiled by the preset (for example `deep_ptc_tools`). Do not rely on this plugin to shrink those SDK declarations. Prompt text is conditional so the model uses the mode's own tool-search entry instead of calling an unavailable `tool_search`. |
+
+## Install
+
+Install as a DSH bundle from **Settings → Plugins → Add plugin**. For a local checkout choose this directory; for a released package use the package or tarball option offered by the installer. Restart DSH after installing: bundle layers load at startup only.
+
+The bundle patch inserts the row with id `lazy-tools-lite` and package name `dsh-lazy-tools-lite`.
+
+## Configuration
+
+Override configuration on the `lazy-tools-lite` row in your profile's `cordis.patch.yml`:
+
+```yaml
+- id: lazy-tools-lite
+  config:
+    defer: ['Defer(*)']
+    noDefer: ['read', 'edit', 'write', 'pwsh']
+    injectPrompt: true
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `defer` | string[] | Tools to hide. A bare name equals `Defer(name)`; `*` is the only wildcard, alone or as a trailing prefix. |
+| `noDefer` | string[] | Tools that stay visible; always wins over `defer`. |
+| `injectPrompt` | boolean | Set `false` to skip the system prompt section (default `true`). |
+
+Writing either `defer` or `noDefer` replaces the shipped preset completely. Writing `defer: []` hides nothing and switches the plugin off: no mask, no meta tools, and no prompt section.
+
+### Shipped defaults
+
+| | |
+|---|---|
+| Deferred | `Defer(*)` — everything except the resident core |
+| Resident | `read`, `read_image`, `write`, `edit`, `glob`, `grep`, `bash`, `pwsh`, `skill`, `todo_write`, `ask_user`, `ask_user_question`, `ui_card`, `task_brief`, `project_cards`, `web_search`, `web_fetch`, `present` |
+| Never deferred | `run_code`, `tool_search`, `defer_execute_tool` |
+
+## Tools and usage
+
+- `tool_search({ queries: ['ffmpeg'], limit: 5 })` returns ranked names and short descriptions without activating them.
+- `tool_search({ tool_names: ['ffmpeg_probe'] })` or `defer_execute_tool({ name: 'ffmpeg_probe' })` activates an exact hidden tool; it is listed on the next request.
+- `tool_search({ deactivate: ['ffmpeg_probe'] })` hides an activated tool again; `tool_search({ reset: true })` hides every tool activated in this session.
+
+`limit` defaults to 5 and is capped at 20. Matches are hidden tools only; already activated tools are not returned by keyword search.
+
+## Rollback
+
+- Suppress only the injected prompt: set `injectPrompt: false` and restart.
+- Turn off masking and meta tools: set `defer: []` and restart.
+- Disable or uninstall the bundle through the plugin manager, or remove it from the profile's dependencies and `dsh.profile.bundles`.
+
+## Limits
+
+- Tools registered after an agent starts are adopted when `tools/change` fires and masked if they match `defer`. A tool already hidden by another restriction, or when `tools.view()` fails, cannot be discovered.
+- Keyword search never activates tools implicitly. Activated tools remain visible until `deactivate`, `reset`, or the agent/plugin ends.
+- No usage statistics and no automatic tuning of the resident list.
+- Editing the profile's `cordis.patch.yml` reloads the composition, which drops the per-agent registrations of running agents. The plugin adopts live agents on load, so the next request is masked again; a restart is the reliable way to confirm.
+
+## Development
+
+```sh
+npm test                 # node:test suite, no install required
+npm run check            # syntax check
+npm pack --dry-run       # inspect published files
+```
+
+GitHub Actions runs the same checks on Node 20 and 22 for pushes and pull requests.
+
+## License
+
+[MIT](LICENSE)

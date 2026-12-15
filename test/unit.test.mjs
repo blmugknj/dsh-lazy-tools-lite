@@ -1,0 +1,312 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { __testing } from '../index.js';
+
+const { decideDeferred, resolveConfig, createState, matches } = __testing;
+
+function fakeTools(names) {
+    const all = new Map();
+    for (const name of names) all.set(name, { name: name, description: name + ' does something' });
+    const denied = new Set();
+    const registered = new Map();
+    return {
+        view() {
+            const visible = new Map();
+            for (const [name, definition] of all) {
+                if (denied.has(name)) continue;
+                visible.set(name, definition);
+            }
+            return { visible: visible };
+        },
+        register(definition) {
+            registered.set(definition.name, definition);
+            all.set(definition.name, definition);
+            return function () {
+                registered.delete(definition.name);
+                all.delete(definition.name);
+            };
+        },
+        restrict(filter) {
+            const deny = filter && Array.isArray(filter.deny) ? filter.deny : [];
+            if (deny.indexOf('run_code') >= 0) throw new Error('reserved transport');
+            const unknown = deny.filter((name) => !all.has(name));
+            if (unknown.length > 0) throw new Error('unknown global tools: ' + unknown.join(','));
+            for (const name of deny) denied.add(name);
+            let lifted = false;
+            return function () {
+                if (lifted) return;
+                lifted = true;
+                for (const name of deny) denied.delete(name);
+            };
+        },
+        _add(name, description) {
+            all.set(name, { name: name, description: typeof description === 'string' ? description : name + ' does something' });
+        },
+        _denied: denied,
+        _registered: registered,
+        _visible: () => Array.from(all.keys()).filter((name) => !denied.has(name)).sort(),
+    };
+}
+
+const logger = { warn: () => {}, info: () => {} };
+
+test('default preset keeps the resident core and hides the long tail', () => {
+    const config = resolveConfig(undefined);
+    assert.equal(decideDeferred('ffmpeg_probe', config), true);
+    assert.equal(decideDeferred('voice_tts', config), true);
+    assert.equal(decideDeferred('read', config), false);
+    assert.equal(decideDeferred('run_code', config), false);
+    assert.equal(decideDeferred('tool_search', config), false);
+});
+
+test('writing defer alone replaces the whole preset', () => {
+    const config = resolveConfig({ defer: ['glob'] });
+    assert.equal(decideDeferred('glob', config), true);
+    assert.equal(decideDeferred('read', config), false);
+    assert.equal(decideDeferred('ffmpeg_probe', config), false);
+});
+
+test('noDefer beats Defer(*)', () => {
+    const config = resolveConfig({ defer: ['Defer(*)'], noDefer: ['bash', 'read_image'] });
+    assert.equal(decideDeferred('bash', config), false);
+    assert.equal(decideDeferred('read_image', config), false);
+    assert.equal(decideDeferred('write', config), true);
+});
+
+test('an empty defer list hides nothing', () => {
+    const config = resolveConfig({ defer: [] });
+    assert.equal(decideDeferred('ffmpeg_probe', config), false);
+    assert.equal(decideDeferred('read', config), false);
+});
+
+test('a trailing star is a prefix wildcard only', () => {
+    assert.equal(matches('ffmpeg_*', 'ffmpeg_probe'), true);
+    assert.equal(matches('ffmpeg_*', 'ffmpegx'), false);
+    assert.equal(matches('*', 'anything'), true);
+    assert.equal(matches('read', 'read_image'), false);
+});
+
+test('start hides the tail, activation reveals one tool, dispose restores everything', () => {
+    const tools = fakeTools(['read', 'write', 'ffmpeg_probe', 'voice_tts', 'ops_bash', 'run_code']);
+    const state = createState(tools, resolveConfig(undefined), logger);
+    state.start();
+
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    assert.equal(tools._denied.has('voice_tts'), true);
+    assert.equal(tools._denied.has('read'), false);
+    // ops_bash is a plugin tool, not part of the shipped resident core.
+    assert.equal(tools._denied.has('ops_bash'), true);
+    assert.equal(tools._denied.has('run_code'), false);
+    assert.equal(tools._registered.has('tool_search'), true);
+    assert.equal(tools._registered.has('defer_execute_tool'), true);
+
+    const found = state.search({ queries: ['ffmpeg'] });
+    assert.deepEqual(found.activated, []);
+    assert.equal(found.matches.length, 1);
+    assert.equal(found.matches[0].name, 'ffmpeg_probe');
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    const activated = state.search({ tool_names: ['ffmpeg_probe'] });
+    assert.deepEqual(activated.activated, ['ffmpeg_probe']);
+    assert.equal(tools._denied.has('ffmpeg_probe'), false);
+    assert.equal(tools._denied.has('voice_tts'), true);
+    assert.equal(tools._registered.has('tool_search'), true);
+
+    const after = state.inspect();
+    assert.ok(after.activated.indexOf('ffmpeg_probe') >= 0);
+
+    state.dispose();
+    assert.equal(tools._denied.size, 0);
+    assert.equal(tools._registered.size, 0);
+    assert.deepEqual(tools._visible().includes('voice_tts'), true);
+});
+
+test('activating by exact name works and unknown names stay untouched', () => {
+    const tools = fakeTools(['read', 'ffmpeg_probe', 'voice_tts']);
+    const state = createState(tools, resolveConfig(undefined), logger);
+    state.start();
+    const changed = state.activate(['voice_tts', 'not_a_tool']);
+    assert.deepEqual(changed, ['voice_tts']);
+    assert.equal(tools._denied.has('voice_tts'), false);
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    state.dispose();
+});
+
+test('apply() wires the agent/created listener and masks a real agent', async () => {
+    const { apply } = await import('../index.js');
+    const listeners = {};
+    const hostCtx = {
+        logger: logger,
+        effect(fn) {
+            const disposer = fn();
+            return typeof disposer === 'function' ? disposer : () => {};
+        },
+        on(eventName, listener) {
+            listeners[eventName] = listener;
+            return () => {};
+        },
+    };
+    apply(hostCtx, undefined);
+    assert.equal(typeof listeners['agent/created'], 'function');
+
+    const tools = fakeTools(['read', 'ffmpeg_probe', 'voice_tts']);
+    const agentCtx = {
+        tools: tools,
+        effect(fn) {
+            const disposer = fn();
+            return typeof disposer === 'function' ? disposer : () => {};
+        },
+    };
+    listeners['agent/created']({ agent: { id: 'a1', ctx: agentCtx } });
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    assert.equal(tools._denied.has('read'), false);
+    assert.equal(tools._registered.has('tool_search'), true);
+});
+
+test('apply() adopts agents that already exist when the plugin loads', async () => {
+    const { apply } = await import('../index.js');
+    const tools = fakeTools(['read', 'ffmpeg_probe', 'ui_card']);
+    const agent = {
+        id: 'live-1',
+        ctx: {
+            tools: tools,
+            effect(fn) {
+                const disposer = fn();
+                return typeof disposer === 'function' ? disposer : () => {};
+            },
+        },
+    };
+    const hostCtx = {
+        logger: logger,
+        effect(fn) {
+            const disposer = fn();
+            return typeof disposer === 'function' ? disposer : () => {};
+        },
+        on() {
+            return () => {};
+        },
+        agents: { list: () => [agent] },
+    };
+    apply(hostCtx, undefined);
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    assert.equal(tools._denied.has('ui_card'), false);
+    assert.equal(tools._registered.has('tool_search'), true);
+});
+
+test('empty defer switches off masking, meta tools, and prompt injection', async () => {
+    const { apply } = await import('../index.js');
+    const sections = [];
+    const hostCtx = {
+        logger: logger,
+        effect(fn) {
+            const disposer = fn();
+            return typeof disposer === 'function' ? disposer : () => {};
+        },
+        on() {
+            return () => {};
+        },
+        inject(names, fn) {
+            if (names.indexOf('systemPrompt') >= 0) {
+                fn({ systemPrompt: { section(section) { sections.push(section); return () => {}; } } });
+            }
+        },
+    };
+    apply(hostCtx, { defer: [] });
+    assert.equal(sections.length, 0);
+    const tools = fakeTools(['read', 'ffmpeg_probe']);
+    const state = createState(tools, resolveConfig({ defer: [] }), logger);
+    state.start();
+    assert.equal(tools._denied.size, 0);
+    assert.equal(tools._registered.size, 0);
+    apply(hostCtx, undefined);
+    assert.equal(sections.length, 1);
+    assert.match(sections[0].text(), /deep_ptc_tools/);
+});
+
+test('defer_execute_tool distinguishes unknown, resident, and hidden names', async () => {
+    const tools = fakeTools(['read', 'ffmpeg_probe']);
+    const state = createState(tools, resolveConfig(undefined), logger);
+    state.start();
+    const definition = tools._registered.get('defer_execute_tool');
+    const unknown = await definition.execute({ name: 'not_a_tool' });
+    assert.equal(unknown.reason, 'unknown');
+    assert.match(definition.output.render({ name: 'not_a_tool' }, unknown)[0].text, /Unknown tool: not_a_tool/);
+    const resident = await definition.execute({ name: 'read' });
+    assert.equal(resident.reason, 'not-deferred');
+    assert.match(definition.output.render({ name: 'read' }, resident)[0].text, /Already callable: read/);
+    const activated = await definition.execute({ name: 'ffmpeg_probe' });
+    assert.equal(activated.activated, true);
+    assert.match(definition.output.render({ name: 'ffmpeg_probe' }, activated)[0].text, /Now callable: ffmpeg_probe/);
+    state.dispose();
+});
+
+test('keyword search ranks and limits without activating; deactivate and reset hide tools again', () => {
+    const tools = fakeTools(['read', 'ffmpeg_probe', 'ffmpeg_encode', 'voice_tts']);
+    const state = createState(tools, resolveConfig(undefined), logger);
+    state.start();
+    const searchDef = tools._registered.get('tool_search');
+    const found = state.search({ queries: ['ffmpeg'], limit: 1 });
+    assert.deepEqual(found.activated, []);
+    assert.equal(found.matches.length, 1);
+    assert.equal(found.matched_total, 2);
+    assert.equal(found.matches[0].name, 'ffmpeg_encode');
+    assert.equal(tools._denied.has('ffmpeg_encode'), true);
+    assert.match(searchDef.output.render({ queries: ['ffmpeg'] }, found)[0].text, /not callable yet/);
+    const activated = state.search({ tool_names: ['ffmpeg_probe', 'ffmpeg_encode'] });
+    assert.deepEqual(activated.activated.sort(), ['ffmpeg_encode', 'ffmpeg_probe']);
+    assert.equal(activated.matches.length, 0);
+    assert.equal(tools._denied.has('ffmpeg_probe'), false);
+    assert.equal(tools._denied.has('ffmpeg_encode'), false);
+    const deactivated = state.search({ deactivate: ['ffmpeg_probe'] });
+    assert.deepEqual(deactivated.deactivated, ['ffmpeg_probe']);
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    assert.equal(tools._denied.has('ffmpeg_encode'), false);
+    const reset = state.search({ reset: true });
+    assert.deepEqual(reset.deactivated, ['ffmpeg_encode']);
+    assert.equal(tools._denied.has('ffmpeg_encode'), true);
+    state.dispose();
+});
+
+test('tools registered after start are adopted and masked', () => {
+    const tools = fakeTools(['read', 'ffmpeg_probe']);
+    const state = createState(tools, resolveConfig({ defer: ['ffmpeg_*'] }), logger);
+    state.start();
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    tools._add('pdf_read', 'Reads PDF documents');
+    state.toolsChanged();
+    assert.equal(tools._denied.has('pdf_read'), false);
+    tools._add('ffmpeg_mux', 'Muxes audio and video streams');
+    state.toolsChanged();
+    assert.equal(tools._denied.has('ffmpeg_mux'), true);
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    state.dispose();
+});
+
+test('apply() wires tools/change to live agents', async () => {
+    const { apply } = await import('../index.js');
+    const listeners = {};
+    const tools = fakeTools(['read', 'ffmpeg_probe']);
+    const agentCtx = {
+        tools: tools,
+        effect(fn) {
+            const disposer = fn();
+            return typeof disposer === 'function' ? disposer : () => {};
+        },
+    };
+    const hostCtx = {
+        logger: logger,
+        effect(fn) {
+            const disposer = fn();
+            return typeof disposer === 'function' ? disposer : () => {};
+        },
+        on(eventName, listener) {
+            listeners[eventName] = listener;
+            return () => {};
+        },
+    };
+    apply(hostCtx, undefined);
+    assert.equal(typeof listeners['tools/change'], 'function');
+    listeners['agent/created']({ agent: { id: 'live-2', ctx: agentCtx } });
+    tools._add('pdf_read', 'Reads PDF documents');
+    listeners['tools/change']();
+    assert.equal(tools._denied.has('pdf_read'), true);
+});

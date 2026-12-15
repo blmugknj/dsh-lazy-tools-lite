@@ -1,0 +1,43 @@
+{
+  "name": "dsh-lazy-tools-lite",
+  "version": "0.2.0",
+  "description": "Per-agent deferred tool loading for DeepSeek Harness: keeps long-tail tool schemas out of model context until loaded on demand.",
+  "license": "MIT",
+  "author": "dsh-lazy-tools-lite contributors",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "lazy-loading",
+    "tool-search",
+    "context-optimization"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.3.0-rc.2"
+  },
+  "scripts": {
+    "test": "node test/unit.test.mjs",
+    "check": "node --check index.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Lazy tools">
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="#1b2430"/>
+  <g fill="none" stroke="#7fd1ae" stroke-width="3" stroke-linecap="round">
+    <path d="M14 20h36"/>
+    <path d="M14 30h24"/>
+    <path d="M14 40h16"/>
+    <path d="M14 50h10"/>
+  </g>
+  <circle cx="46" cy="42" r="9" fill="none" stroke="#f2c14e" stroke-width="3"/>
+  <path d="M52 48l6 6" stroke="#f2c14e" stroke-width="3" stroke-linecap="round"/>
+</svg>

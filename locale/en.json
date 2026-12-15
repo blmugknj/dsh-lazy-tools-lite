@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Lazy tools",
+    "description": "Keeps rarely used tool schemas out of the model context and adds tool_search so the model can load them on demand.",
+    "detail": "README.md"
+  }
+}

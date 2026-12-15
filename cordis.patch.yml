@@ -1,0 +1,5 @@
+# Inserts the lazy-tools-lite row. No config means the shipped defaults:
+# every tool is deferred except a small resident core and the two meta tools.
+- insert:
+    - id: lazy-tools-lite
+      name: dsh-lazy-tools-lite
