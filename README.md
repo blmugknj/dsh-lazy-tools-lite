@@ -1,5 +1,8 @@
 # Lazy tools (dsh-lazy-tools-lite)
 
+[![CI](https://github.com/blmugknj/dsh-lazy-tools-lite/actions/workflows/ci.yml/badge.svg)](https://github.com/blmugknj/dsh-lazy-tools-lite/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/blmugknj/dsh-lazy-tools-lite)](https://github.com/blmugknj/dsh-lazy-tools-lite/releases)
+
 Per-agent deferred tool loading for DeepSeek Harness (DSH). Keeps the long tail of plugin tool schemas out of the model-facing surface until the model asks for them, while preserving a resident core for everyday actions and interaction.
 
 ## Features
@@ -30,6 +33,14 @@ Per-agent deferred tool loading for DeepSeek Harness (DSH). Keeps the long tail 
 Install as a DSH bundle from **Settings → Plugins → Add plugin**. For a local checkout choose this directory; for a released package use the package or tarball option offered by the installer. Restart DSH after installing: bundle layers load at startup only.
 
 The bundle patch inserts the row with id `lazy-tools-lite` and package name `dsh-lazy-tools-lite`.
+
+### From a GitHub Release (no npm account required)
+
+1. Open the [v0.2.0 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.0) and download the source archive (or use the tag archive).
+2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.2.0` directory.
+3. Restart DSH. The bundle patch inserts the `lazy-tools-lite` row automatically.
+
+For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.2.0.tgz` to the installer.
 
 ## Configuration
 
@@ -89,6 +100,13 @@ npm pack --dry-run       # inspect published files
 ```
 
 GitHub Actions runs the same checks on Node 20 and 22 for pushes and pull requests.
+
+## Verification
+
+- GitHub Actions CI runs syntax checks, the full unit suite, and `npm pack --dry-run` on Node 20 and 22.
+- Standard-mode smoke test on DSH 0.3.0-rc.2 (2026-12-15): `tool_search({ queries: ["pdf"], limit: 2 })` reported `Still hidden: 219 of 219.`; activating `pdf_read_page` returned `Now callable: pdf_read_page. Still hidden: 218 of 219.` and a subsequent call reached the tool.
+- The current unit suite covers 16 cases, including deactivate/reset, empty `defer`, description refresh after `tools/change`, and removal cleanup.
+- Deep PTC or other `run_code`-only presets may report `Still hidden: 0 of 0.`; that is expected because those presets compile their own tool catalog.
 
 ## License
 

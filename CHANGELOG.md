@@ -17,6 +17,7 @@ All notable changes to `dsh-lazy-tools-lite` are documented here.
 
 ### Packaging
 - Prepared for public release under `dsh-lazy-tools-lite`: package metadata, `engines.dsh`, README, LICENSE, changelog, and GitHub Actions CI.
+- Added GitHub repository topics, CI/release badges, Issue and PR templates, Release install notes, and recorded standard-mode verification results.
 
 ## [0.1.4] - 2026-11-28
 - Added `systemPrompt` to the `inject` list so the prompt service is ready when `apply()` runs.
