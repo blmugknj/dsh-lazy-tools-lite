@@ -18,6 +18,13 @@ function fakeTools(names) {
             }
             return { visible: visible };
         },
+        getAll() {
+            return Array.from(all.values()).filter((definition) => !denied.has(definition.name));
+        },
+        names() {
+            const names = new Set(all.keys());
+            return { restrictable: new Set(names), known: names };
+        },
         register(definition) {
             registered.set(definition.name, definition);
             all.set(definition.name, definition);
@@ -41,6 +48,9 @@ function fakeTools(names) {
         },
         _add(name, description) {
             all.set(name, { name: name, description: typeof description === 'string' ? description : name + ' does something' });
+        },
+        _remove(name) {
+            all.delete(name);
         },
         _denied: denied,
         _registered: registered,
@@ -277,6 +287,49 @@ test('tools registered after start are adopted and masked', () => {
     tools._add('ffmpeg_mux', 'Muxes audio and video streams');
     state.toolsChanged();
     assert.equal(tools._denied.has('ffmpeg_mux'), true);
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    state.dispose();
+});
+
+test('toolsChanged refreshes descriptions for deferred hidden tools', () => {
+    const tools = fakeTools(['read', 'render_pdf']);
+    tools._add('render_pdf', 'old desc alpha');
+    const state = createState(tools, resolveConfig(undefined), logger);
+    state.start();
+    assert.equal(tools._denied.has('render_pdf'), true);
+    assert.equal(state.search({ queries: ['alpha'] }).matches[0].name, 'render_pdf');
+    tools._add('render_pdf', 'new desc omega');
+    state.toolsChanged();
+    assert.deepEqual(state.search({ queries: ['alpha'] }).matches, []);
+    const found = state.search({ queries: ['omega'] });
+    assert.equal(found.matches.length, 1);
+    assert.equal(found.matches[0].name, 'render_pdf');
+    assert.match(found.matches[0].description, /new desc omega/);
+    assert.equal(tools._denied.has('render_pdf'), true);
+    state.dispose();
+});
+
+test('toolsChanged purges removed tools from search, counts, and activation', async () => {
+    const tools = fakeTools(['read', 'render_pdf', 'ffmpeg_probe']);
+    tools._add('render_pdf', 'old desc alpha');
+    const state = createState(tools, resolveConfig(undefined), logger);
+    state.start();
+    assert.equal(state.search({ queries: ['alpha'] }).matches.length, 1);
+    state.search({ tool_names: ['render_pdf'] });
+    assert.equal(tools._denied.has('render_pdf'), false);
+    tools._remove('render_pdf');
+    state.toolsChanged();
+    const after = state.search({ queries: ['alpha'] });
+    assert.deepEqual(after.matches, []);
+    assert.equal(after.matched_total, 0);
+    assert.equal(after.hidden_total, 1);
+    assert.equal(after.hidden_remaining, 1);
+    assert.deepEqual(state.inspect().deferred, ['ffmpeg_probe']);
+    assert.deepEqual(state.inspect().activated, []);
+    const definition = tools._registered.get('defer_execute_tool');
+    const result = await definition.execute({ name: 'render_pdf' });
+    assert.equal(result.reason, 'unknown');
+    assert.match(definition.output.render({}, result)[0].text, /Unknown tool: render_pdf/);
     assert.equal(tools._denied.has('ffmpeg_probe'), true);
     state.dispose();
 });

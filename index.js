@@ -135,9 +135,10 @@ function joinNames(names) {
  * @param tools - the agent-scoped tools service.
  * @param config - the resolved config.
  * @param logger - the host logger, used only to report failures.
+ * @param scope - the viewing scope (the agent), when the host exposes names(scope).
  * @returns the state handle.
  */
-function createState(tools, config, logger) {
+function createState(tools, config, logger, scope) {
     const deferred = new Set();
     const activated = new Set();
     const descriptions = new Map();
@@ -150,19 +151,53 @@ function createState(tools, config, logger) {
     function rememberTool(toolName, definition) {
         known.add(toolName);
         const text = definition !== null && typeof definition === 'object' ? definition.description : '';
-        descriptions.set(toolName, typeof text === 'string' ? text : '');
+        const description = typeof text === 'string' ? text : '';
+        if (descriptions.get(toolName) !== description) descriptions.set(toolName, description);
     }
 
-    /** Names the agent can see right now, before this plugin hides anything. */
+    /** Visible tool definitions after restrictions; callers lift this plugin's mask first. */
     function visibleNames() {
         try {
-            const view = tools.view();
-            const visible = view === undefined || view === null ? undefined : view.visible;
-            if (visible !== undefined && visible !== null && typeof visible.keys === 'function') return new Map(visible);
+            if (typeof tools.getAll === 'function') {
+                const definitions = tools.getAll(scope);
+                if (Array.isArray(definitions)) {
+                    return new Map(definitions.map(function (definition) { return [definition.name, definition]; }));
+                }
+            }
+            if (typeof tools.view === 'function') {
+                const view = tools.view(scope);
+                const visible = view === undefined || view === null ? undefined : view.visible;
+                if (visible !== undefined && visible !== null && typeof visible.keys === 'function') return new Map(visible);
+            }
         } catch (error) {
-            logger.warn('lazy-tools-lite: tools.view() failed: ' + describeError(error));
+            logger.warn('lazy-tools-lite: reading visible tools failed: ' + describeError(error));
         }
         return new Map();
+    }
+
+    /**
+     * All tool names for this scope before restrictions. DSH 0.3 exposes
+     * names(scope); legacy hosts may expose view(scope).knownNames instead.
+     * undefined means the host gave us no full registry reader.
+     */
+    function registryNames() {
+        try {
+            if (typeof tools.names === 'function') {
+                const view = tools.names(scope);
+                const names = view === undefined || view === null ? undefined : view.known !== undefined ? view.known : view.restrictable;
+                if (names instanceof Map) return new Set(names.keys());
+                if (names !== undefined && names !== null && typeof names[Symbol.iterator] === 'function') return new Set(names);
+            }
+            if (typeof tools.view === 'function') {
+                const view = tools.view(scope);
+                const names = view === undefined || view === null ? undefined : view.knownNames !== undefined ? view.knownNames : view.restrictableNames;
+                if (names instanceof Map) return new Set(names.keys());
+                if (names !== undefined && names !== null && typeof names[Symbol.iterator] === 'function') return new Set(names);
+            }
+        } catch (error) {
+            logger.warn('lazy-tools-lite: tools.names() failed: ' + describeError(error));
+        }
+        return undefined;
     }
 
     /**
@@ -199,24 +234,41 @@ function createState(tools, config, logger) {
         }
     }
 
-    /** Notice tools registered or re-added after start, and mask them if configured. */
+    /** Reconcile cached tools after tools/change; lift our mask to read full definitions. */
     function adoptVisibleTools() {
         if (disposed || applyingMask) return;
-        const visible = visibleNames();
-        if (visible.size === 0) return;
-        let needsMask = false;
-        for (const [toolName, definition] of visible.entries()) {
-            if (!known.has(toolName)) {
-                rememberTool(toolName, definition);
-                if (decideDeferred(toolName, config)) {
-                    deferred.add(toolName);
-                    needsMask = true;
+        applyingMask = true;
+        try {
+            if (maskDisposer !== undefined) {
+                try {
+                    maskDisposer();
+                } catch (error) {
+                    logger.warn('lazy-tools-lite: lifting the previous mask failed: ' + describeError(error));
                 }
-            } else if (deferred.has(toolName) && !activated.has(toolName)) {
-                needsMask = true;
+                maskDisposer = undefined;
             }
+            const visible = visibleNames();
+            const fullNames = registryNames();
+            const present = fullNames !== undefined ? fullNames : new Set();
+            for (const name of visible.keys()) present.add(name);
+            for (const toolName of Array.from(known)) {
+                if (present.has(toolName)) continue;
+                known.delete(toolName);
+                descriptions.delete(toolName);
+                deferred.delete(toolName);
+                activated.delete(toolName);
+            }
+            for (const [toolName, definition] of visible.entries()) {
+                const wasKnown = known.has(toolName);
+                rememberTool(toolName, definition);
+                if (!wasKnown && decideDeferred(toolName, config)) deferred.add(toolName);
+            }
+        } catch (error) {
+            logger.warn('lazy-tools-lite: adopting tool changes failed: ' + describeError(error));
+        } finally {
+            applyingMask = false;
         }
-        if (needsMask) applyMask();
+        applyMask();
     }
 
     /** Activate hidden tools so the next request already lists them. */
@@ -513,7 +565,7 @@ function attachAgent(ctx, agent, config, states) {
     }
     const agentId = String(agent.id);
     agentCtx.effect(function () {
-        const state = createState(tools, config, ctx.logger);
+        const state = createState(tools, config, ctx.logger, agent);
         states.set(agentId, state);
         try {
             state.start();

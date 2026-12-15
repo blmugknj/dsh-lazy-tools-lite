@@ -39,5 +39,13 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/blmugknj/dsh-lazy-tools-lite.git"
+  },
+  "homepage": "https://github.com/blmugknj/dsh-lazy-tools-lite#readme",
+  "bugs": {
+    "url": "https://github.com/blmugknj/dsh-lazy-tools-lite/issues"
   }
 }

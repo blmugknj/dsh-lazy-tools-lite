@@ -4,6 +4,11 @@ All notable changes to `dsh-lazy-tools-lite` are documented here.
 
 ## [0.2.0] - 2026-12-15
 
+### Fixed
+- `tools/change` now refreshes cached descriptions for deferred hidden tools, so `tool_search` stops returning stale summaries.
+- Removed tools are purged from `deferred`, `known`, `descriptions`, and `activated`; keyword search no longer returns ghost tools and `hidden_total` / `hidden_remaining` stay accurate. `defer_execute_tool` reports removed names as unknown.
+- Tool definitions are read through DSH 0.3's `tools.getAll(scope)` with a legacy `tools.view(scope)` fallback; full registry names use `tools.names(scope)` so removals are detected even while the plugin's mask is active.
+
 ### Changed
 - `tool_search` keyword queries now return ranked summaries (default 5, max 20) without activating tools. Exact `tool_names` activate matches, and new `deactivate` / `reset` options hide tools again.
 - Empty `defer` now skips masking, meta-tool registration, and prompt injection, so it truly switches the plugin off.

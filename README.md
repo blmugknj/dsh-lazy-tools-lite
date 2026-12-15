@@ -75,7 +75,7 @@ Writing either `defer` or `noDefer` replaces the shipped preset completely. Writ
 
 ## Limits
 
-- Tools registered after an agent starts are adopted when `tools/change` fires and masked if they match `defer`. A tool already hidden by another restriction, or when `tools.view()` fails, cannot be discovered.
+- Tools registered after an agent starts, and description updates or removals, are reconciled when `tools/change` fires. On DSH 0.3, `tools.names(scope)` supplies the full pre-restriction name set while `tools.getAll(scope)` supplies visible definitions after the plugin briefly lifts its own mask. A tool's definition hidden by another plugin's restriction cannot be read until that restriction lifts; if the host exposes no full-registry reader, detection falls back to the phase-before-our-mask visible names.
 - Keyword search never activates tools implicitly. Activated tools remain visible until `deactivate`, `reset`, or the agent/plugin ends.
 - No usage statistics and no automatic tuning of the resident list.
 - Editing the profile's `cordis.patch.yml` reloads the composition, which drops the per-agent registrations of running agents. The plugin adopts live agents on load, so the next request is masked again; a restart is the reliable way to confirm.
