@@ -2,6 +2,17 @@
 
 All notable changes to `dsh-lazy-tools-lite` are documented here.
 
+## [0.2.1] - 2026-12-16
+
+### Changed
+- `tools/change` reconciliation is coalesced with `queueMicrotask`: multiple changes in one tick rebuild the mask at most once; explicit activation/deactivation/reset paths remain synchronous.
+- `applyMask` caches the active deny-set signature and skips lifting/recreating the restriction when the deny set is unchanged. Resident tool additions no longer rebuild the mask.
+- Hidden tool descriptions are refreshed lazily on the next keyword search (or when a mask rebuild already lifts the mask), preserving description hot-update semantics without rebuilding on every change.
+
+### Added
+- `scripts/measure-schema.mjs`: offline DSH session tool-schema size and rough token estimator.
+- `scripts/benchmark.mjs`: zero-dependency benchmark for search latency, same-tick coalescing, resident additions, explicit activation, and deny-signature caching.
+
 ## [0.2.0] - 2026-12-15
 
 ### Fixed

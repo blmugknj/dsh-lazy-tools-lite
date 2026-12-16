@@ -9,6 +9,7 @@ function fakeTools(names) {
     for (const name of names) all.set(name, { name: name, description: name + ' does something' });
     const denied = new Set();
     const registered = new Map();
+    let restrictCalls = 0;
     return {
         view() {
             const visible = new Map();
@@ -34,6 +35,7 @@ function fakeTools(names) {
             };
         },
         restrict(filter) {
+            restrictCalls += 1;
             const deny = filter && Array.isArray(filter.deny) ? filter.deny : [];
             if (deny.indexOf('run_code') >= 0) throw new Error('reserved transport');
             const unknown = deny.filter((name) => !all.has(name));
@@ -54,6 +56,8 @@ function fakeTools(names) {
         },
         _denied: denied,
         _registered: registered,
+        get _restrictCalls() { return restrictCalls; },
+        _resetRestrictCalls() { restrictCalls = 0; },
         _visible: () => Array.from(all.keys()).filter((name) => !denied.has(name)).sort(),
     };
 }
@@ -276,22 +280,24 @@ test('keyword search ranks and limits without activating; deactivate and reset h
     state.dispose();
 });
 
-test('tools registered after start are adopted and masked', () => {
+test('tools registered after start are adopted and masked', async () => {
     const tools = fakeTools(['read', 'ffmpeg_probe']);
     const state = createState(tools, resolveConfig({ defer: ['ffmpeg_*'] }), logger);
     state.start();
     assert.equal(tools._denied.has('ffmpeg_probe'), true);
     tools._add('pdf_read', 'Reads PDF documents');
     state.toolsChanged();
+    await Promise.resolve();
     assert.equal(tools._denied.has('pdf_read'), false);
     tools._add('ffmpeg_mux', 'Muxes audio and video streams');
     state.toolsChanged();
+    await Promise.resolve();
     assert.equal(tools._denied.has('ffmpeg_mux'), true);
     assert.equal(tools._denied.has('ffmpeg_probe'), true);
     state.dispose();
 });
 
-test('toolsChanged refreshes descriptions for deferred hidden tools', () => {
+test('toolsChanged refreshes descriptions for deferred hidden tools', async () => {
     const tools = fakeTools(['read', 'render_pdf']);
     tools._add('render_pdf', 'old desc alpha');
     const state = createState(tools, resolveConfig(undefined), logger);
@@ -300,6 +306,7 @@ test('toolsChanged refreshes descriptions for deferred hidden tools', () => {
     assert.equal(state.search({ queries: ['alpha'] }).matches[0].name, 'render_pdf');
     tools._add('render_pdf', 'new desc omega');
     state.toolsChanged();
+    await Promise.resolve();
     assert.deepEqual(state.search({ queries: ['alpha'] }).matches, []);
     const found = state.search({ queries: ['omega'] });
     assert.equal(found.matches.length, 1);
@@ -319,6 +326,7 @@ test('toolsChanged purges removed tools from search, counts, and activation', as
     assert.equal(tools._denied.has('render_pdf'), false);
     tools._remove('render_pdf');
     state.toolsChanged();
+    await Promise.resolve();
     const after = state.search({ queries: ['alpha'] });
     assert.deepEqual(after.matches, []);
     assert.equal(after.matched_total, 0);
@@ -361,5 +369,58 @@ test('apply() wires tools/change to live agents', async () => {
     listeners['agent/created']({ agent: { id: 'live-2', ctx: agentCtx } });
     tools._add('pdf_read', 'Reads PDF documents');
     listeners['tools/change']();
+    await Promise.resolve();
     assert.equal(tools._denied.has('pdf_read'), true);
+});
+
+test('same-tick tool changes are coalesced into one mask rebuild', async () => {
+    const tools = fakeTools(['read', 'ffmpeg_probe']);
+    const state = createState(tools, resolveConfig({ defer: ['ffmpeg_*'] }), logger);
+    state.start();
+    tools._resetRestrictCalls();
+    for (let i = 0; i < 10; i++) {
+        tools._add('ffmpeg_late_' + i, 'Late tool ' + i);
+        state.toolsChanged();
+    }
+    assert.equal(tools._restrictCalls, 0);
+    await Promise.resolve();
+    assert.equal(tools._restrictCalls, 1);
+    for (let i = 0; i < 10; i++) assert.equal(tools._denied.has('ffmpeg_late_' + i), true);
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    state.dispose();
+});
+
+test('resident additions skip rebuild while explicit activation stays synchronous', async () => {
+    const tools = fakeTools(['read', 'ffmpeg_probe', 'ffmpeg_encode']);
+    const state = createState(tools, resolveConfig({ defer: ['ffmpeg_*'] }), logger);
+    state.start();
+    tools._resetRestrictCalls();
+    tools._add('notes_read', 'Resident note tool');
+    state.toolsChanged();
+    await Promise.resolve();
+    assert.equal(tools._restrictCalls, 0);
+    assert.equal(tools._denied.has('notes_read'), false);
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    assert.equal(tools._denied.has('ffmpeg_encode'), true);
+    const result = state.search({ tool_names: ['ffmpeg_probe'] });
+    assert.deepEqual(result.activated, ['ffmpeg_probe']);
+    assert.equal(tools._denied.has('ffmpeg_probe'), false);
+    assert.equal(tools._denied.has('ffmpeg_encode'), true);
+    assert.equal(tools._restrictCalls, 1);
+    state.dispose();
+});
+
+test('removing an activated tool with unchanged deny set skips restrict', async () => {
+    const tools = fakeTools(['read', 'ffmpeg_probe', 'ffmpeg_encode']);
+    const state = createState(tools, resolveConfig({ defer: ['ffmpeg_*'] }), logger);
+    state.start();
+    state.search({ tool_names: ['ffmpeg_encode'] });
+    tools._resetRestrictCalls();
+    tools._remove('ffmpeg_encode');
+    state.toolsChanged();
+    await Promise.resolve();
+    assert.equal(tools._restrictCalls, 0);
+    assert.equal(tools._denied.has('ffmpeg_probe'), true);
+    assert.deepEqual(state.inspect().activated, []);
+    state.dispose();
 });

@@ -36,11 +36,11 @@ The bundle patch inserts the row with id `lazy-tools-lite` and package name `dsh
 
 ### From a GitHub Release (no npm account required)
 
-1. Open the [v0.2.0 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.0) and download the source archive (or use the tag archive).
-2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.2.0` directory.
+1. Open the [v0.2.1 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.1) and download the source archive (or use the tag archive).
+2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.2.1` directory.
 3. Restart DSH. The bundle patch inserts the `lazy-tools-lite` row automatically.
 
-For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.2.0.tgz` to the installer.
+For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.2.1.tgz` to the installer.
 
 ## Configuration
 
@@ -86,7 +86,8 @@ Writing either `defer` or `noDefer` replaces the shipped preset completely. Writ
 
 ## Limits
 
-- Tools registered after an agent starts, and description updates or removals, are reconciled when `tools/change` fires. On DSH 0.3, `tools.names(scope)` supplies the full pre-restriction name set while `tools.getAll(scope)` supplies visible definitions after the plugin briefly lifts its own mask. A tool's definition hidden by another plugin's restriction cannot be read until that restriction lifts; if the host exposes no full-registry reader, detection falls back to the phase-before-our-mask visible names.
+- Tools registered after an agent starts, and removals, are reconciled when `tools/change` fires; changes in the same tick are coalesced into one microtask. On DSH 0.3, `tools.names(scope)` supplies the full pre-restriction name set while `tools.getAll(scope)` supplies visible definitions after the plugin briefly lifts its own mask. Hidden tool descriptions refresh lazily on the next keyword search or next mask rebuild, so resident additions with an unchanged deny set leave the existing mask untouched. A tool's definition hidden by another plugin's restriction cannot be read until that restriction lifts; if the host exposes no full-registry reader, detection falls back to the phase-before-our-mask visible names.
+- Explicit `tool_search`, `defer_execute_tool`, `deactivate`, and `reset` remain synchronous. `applyMask` caches the active deny-set signature and skips lifting/recreating the restriction when that signature is unchanged.
 - Keyword search never activates tools implicitly. Activated tools remain visible until `deactivate`, `reset`, or the agent/plugin ends.
 - No usage statistics and no automatic tuning of the resident list.
 - Editing the profile's `cordis.patch.yml` reloads the composition, which drops the per-agent registrations of running agents. The plugin adopts live agents on load, so the next request is masked again; a restart is the reliable way to confirm.
@@ -97,6 +98,8 @@ Writing either `defer` or `noDefer` replaces the shipped preset completely. Writ
 npm test                 # node:test suite, no install required
 npm run check            # syntax check
 npm pack --dry-run       # inspect published files
+node scripts/benchmark.mjs                 # P1-3 benchmark (search, coalescing, deny-signature cache)
+node scripts/measure-schema.mjs <session.jsonl[.zstd]>  # tool-schema size / rough token estimate (Node >= 22.15 for .zstd)
 ```
 
 GitHub Actions runs the same checks on Node 20 and 22 for pushes and pull requests.
@@ -105,7 +108,7 @@ GitHub Actions runs the same checks on Node 20 and 22 for pushes and pull reques
 
 - GitHub Actions CI runs syntax checks, the full unit suite, and `npm pack --dry-run` on Node 20 and 22.
 - Standard-mode smoke test on DSH 0.3.0-rc.2 (2026-12-15): `tool_search({ queries: ["pdf"], limit: 2 })` reported `Still hidden: 219 of 219.`; activating `pdf_read_page` returned `Now callable: pdf_read_page. Still hidden: 218 of 219.` and a subsequent call reached the tool.
-- The current unit suite covers 16 cases, including deactivate/reset, empty `defer`, description refresh after `tools/change`, and removal cleanup.
+- The current unit suite covers 19 cases, including deactivate/reset, empty `defer`, description refresh after `tools/change`, removal cleanup, same-tick coalescing, and deny-signature cache skips.
 - Deep PTC or other `run_code`-only presets may report `Still hidden: 0 of 0.`; that is expected because those presets compile their own tool catalog.
 
 ## License

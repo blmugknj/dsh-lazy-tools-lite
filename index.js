@@ -147,6 +147,9 @@ function createState(tools, config, logger, scope) {
     let maskDisposer;
     let disposed = false;
     let applyingMask = false;
+    let activeDenySignature = '';
+    let pendingToolsChanged = false;
+    let hiddenDescriptionsDirty = false;
 
     function rememberTool(toolName, definition) {
         known.add(toolName);
@@ -204,10 +207,27 @@ function createState(tools, config, logger, scope) {
      * Recompute the mask. The old restriction is lifted first, because view()
      * reports post-restriction names while a restriction is live.
      */
+    function denyFromRegistry() {
+        const fullNames = registryNames();
+        if (fullNames === undefined) return undefined;
+        const deny = [];
+        for (const toolName of deferred) {
+            if (activated.has(toolName)) continue;
+            if (!fullNames.has(toolName)) continue;
+            deny.push(toolName);
+        }
+        deny.sort();
+        return { deny: deny, signature: deny.join('\0') };
+    }
+
     function applyMask() {
         if (disposed) return;
         applyingMask = true;
         try {
+            let target = denyFromRegistry();
+            if (target !== undefined && maskDisposer !== undefined && target.signature === activeDenySignature) {
+                return;
+            }
             if (maskDisposer !== undefined) {
                 try {
                     maskDisposer();
@@ -215,38 +235,49 @@ function createState(tools, config, logger, scope) {
                     logger.warn('lazy-tools-lite: lifting the previous mask failed: ' + describeError(error));
                 }
                 maskDisposer = undefined;
+                activeDenySignature = '';
             }
-            const visible = visibleNames();
-            const deny = [];
-            for (const toolName of deferred) {
-                if (activated.has(toolName)) continue;
-                if (visible.size > 0 && !visible.has(toolName)) continue;
-                deny.push(toolName);
+            if (target === undefined) {
+                const visible = visibleNames();
+                if (hiddenDescriptionsDirty) {
+                    for (const [toolName, definition] of visible.entries()) {
+                        if (known.has(toolName)) rememberTool(toolName, definition);
+                    }
+                    hiddenDescriptionsDirty = false;
+                }
+                const deny = [];
+                for (const toolName of deferred) {
+                    if (activated.has(toolName)) continue;
+                    if (visible.size > 0 && !visible.has(toolName)) continue;
+                    deny.push(toolName);
+                }
+                deny.sort();
+                target = { deny: deny, signature: deny.join('\0') };
+            } else if (hiddenDescriptionsDirty) {
+                const visible = visibleNames();
+                for (const [toolName, definition] of visible.entries()) {
+                    if (known.has(toolName)) rememberTool(toolName, definition);
+                }
+                hiddenDescriptionsDirty = false;
             }
-            if (deny.length === 0) return;
+            if (target.deny.length === 0) return;
             try {
-                maskDisposer = tools.restrict({ deny: deny });
+                maskDisposer = tools.restrict({ deny: target.deny });
+                activeDenySignature = target.signature;
             } catch (error) {
-                logger.warn('lazy-tools-lite: tools.restrict() refused ' + joinNames(deny) + ': ' + describeError(error));
+                logger.warn('lazy-tools-lite: tools.restrict() refused ' + joinNames(target.deny) + ': ' + describeError(error));
             }
         } finally {
             applyingMask = false;
         }
     }
 
-    /** Reconcile cached tools after tools/change; lift our mask to read full definitions. */
+    /** Reconcile cached tools after tools/change without lifting the mask when the deny set is unchanged. */
     function adoptVisibleTools() {
         if (disposed || applyingMask) return;
         applyingMask = true;
+        let needsMask = false;
         try {
-            if (maskDisposer !== undefined) {
-                try {
-                    maskDisposer();
-                } catch (error) {
-                    logger.warn('lazy-tools-lite: lifting the previous mask failed: ' + describeError(error));
-                }
-                maskDisposer = undefined;
-            }
             const visible = visibleNames();
             const fullNames = registryNames();
             const present = fullNames !== undefined ? fullNames : new Set();
@@ -255,16 +286,54 @@ function createState(tools, config, logger, scope) {
                 if (present.has(toolName)) continue;
                 known.delete(toolName);
                 descriptions.delete(toolName);
-                deferred.delete(toolName);
-                activated.delete(toolName);
+                const removedDeferred = deferred.delete(toolName);
+                const removedActivated = activated.delete(toolName);
+                if (removedDeferred || removedActivated) needsMask = true;
             }
             for (const [toolName, definition] of visible.entries()) {
                 const wasKnown = known.has(toolName);
                 rememberTool(toolName, definition);
-                if (!wasKnown && decideDeferred(toolName, config)) deferred.add(toolName);
+                if (!wasKnown && decideDeferred(toolName, config)) {
+                    deferred.add(toolName);
+                    needsMask = true;
+                }
             }
+            let hasHidden = false;
+            for (const toolName of deferred) {
+                if (activated.has(toolName) || visible.has(toolName)) continue;
+                hasHidden = true;
+                break;
+            }
+            hiddenDescriptionsDirty = hasHidden;
         } catch (error) {
             logger.warn('lazy-tools-lite: adopting tool changes failed: ' + describeError(error));
+        } finally {
+            applyingMask = false;
+        }
+        if (needsMask) applyMask();
+    }
+
+    /** Refresh hidden tool descriptions on demand without paying on every tools/change. */
+    function refreshHiddenDescriptions() {
+        if (disposed || applyingMask || !hiddenDescriptionsDirty) return;
+        applyingMask = true;
+        try {
+            if (maskDisposer !== undefined) {
+                try {
+                    maskDisposer();
+                } catch (error) {
+                    logger.warn('lazy-tools-lite: lifting the previous mask failed: ' + describeError(error));
+                }
+                maskDisposer = undefined;
+                activeDenySignature = '';
+            }
+            const visible = visibleNames();
+            for (const [toolName, definition] of visible.entries()) {
+                if (known.has(toolName)) rememberTool(toolName, definition);
+            }
+            hiddenDescriptionsDirty = false;
+        } catch (error) {
+            logger.warn('lazy-tools-lite: refreshing descriptions failed: ' + describeError(error));
         } finally {
             applyingMask = false;
         }
@@ -352,6 +421,8 @@ function createState(tools, config, logger, scope) {
             if (deferred.has(toolName) && !activated.has(toolName) && activatable.indexOf(toolName) < 0) activatable.push(toolName);
         }
         const activatedNow = activate(activatable);
+
+        if (queries.length > 0) refreshHiddenDescriptions();
 
         const scores = new Map();
         for (const rawQuery of queries) {
@@ -519,11 +590,21 @@ function createState(tools, config, logger, scope) {
             return { deferred: Array.from(deferred), activated: Array.from(activated), masked: maskDisposer !== undefined };
         },
         /** Adopt tools that appeared while this agent was already running. */
-        toolsChanged: adoptVisibleTools,
+        toolsChanged: function () {
+            if (disposed || pendingToolsChanged || applyingMask) return;
+            pendingToolsChanged = true;
+            queueMicrotask(function () {
+                pendingToolsChanged = false;
+                adoptVisibleTools();
+            });
+        },
         /** Release every registration and restriction this agent owns. */
         dispose: function () {
             if (disposed) return;
             disposed = true;
+            pendingToolsChanged = false;
+            hiddenDescriptionsDirty = false;
+            activeDenySignature = '';
             if (maskDisposer !== undefined) {
                 try {
                     maskDisposer();
