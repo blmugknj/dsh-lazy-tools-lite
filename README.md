@@ -114,3 +114,24 @@ GitHub Actions runs the same checks on Node 20 and 22 for pushes and pull reques
 ## License
 
 [MIT](LICENSE)
+## Issue triage automation (repository only)
+
+This repository includes a GitHub Actions observe-mode workflow at .github/workflows/issue-triage.yml. When a new issue is opened, it reads the issue, asks the DeepSeek chat completions API for a structured triage, and posts a comment with the category, summary, suggested reproduction checks, missing information, and reasoning. It never edits code, opens pull requests, merges, or publishes npm packages.
+
+Setup (repository maintainer):
+
+1. Open GitHub repository Settings -> Secrets and variables -> Actions -> New repository secret.
+2. Add DEEPSEEK_API_KEY with a DeepSeek API key. The workflow fails clearly without posting a comment if the secret is missing.
+3. Optional: add a repository variable DEEPSEEK_MODEL (default: deepseek-chat).
+4. Create a new issue to trigger it; or open Actions -> Issue Triage (observe mode) -> Run workflow and enter an issue number for a manual re-run.
+
+Guardrails:
+
+- Workflow permissions are limited to contents: read and issues: write; comments use the built-in GITHUB_TOKEN. No personal PAT, pull-request write, or contents write is requested.
+- The checkout step uses persist-credentials: false; only the triage step receives the scoped GITHUB_TOKEN.
+- Bot-authored issues are skipped (both in the workflow guard and in the script); repository collaborators can still trigger a manual run.
+- Issue title/body are truncated (400 / 8000 characters) and treated as untrusted data; the model returns JSON that is validated and sanitized before commenting, and model-generated @mentions are neutralized.
+- If the DeepSeek API fails, the job fails without posting a partial comment. If the model response is not parseable JSON, the workflow posts a clearly marked needs-human fallback comment.
+- Each run describes one issue; manual re-runs add another comment for the same issue.
+
+Phase 2 guard (not implemented yet): automatic code changes must be triggered only by a maintainer comment /fix or by adding the ai-fix label, must verify author_association is OWNER, MEMBER, or COLLABORATOR, and must open a pull request without direct push or merge. This observe-mode workflow intentionally does not implement code changes.

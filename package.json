@@ -18,8 +18,8 @@
     "dsh": "^0.3.0-rc.2"
   },
   "scripts": {
-    "test": "node test/unit.test.mjs",
-    "check": "node --check index.js"
+    "test": "node test/unit.test.mjs && node test/issue-triage.test.mjs",
+    "check": "node --check index.js && node --check scripts/issue-triage.mjs"
   },
   "exports": {
     ".": "./index.js",
