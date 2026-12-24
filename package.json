@@ -1,6 +1,6 @@
 {
   "name": "dsh-lazy-tools-lite",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Per-agent deferred tool loading for DeepSeek Harness: keeps long-tail tool schemas out of model context until loaded on demand.",
   "license": "MIT",
   "author": "dsh-lazy-tools-lite contributors",
@@ -15,7 +15,7 @@
   "type": "module",
   "engines": {
     "node": ">=20",
-    "dsh": "^0.3.0-rc.2"
+    "dsh": "^0.3.0-rc.2 || ^0.4.0-alpha.1"
   },
   "scripts": {
     "test": "node test/unit.test.mjs && node test/issue-triage.test.mjs",

@@ -17,8 +17,8 @@ Per-agent deferred tool loading for DeepSeek Harness (DSH). Keeps the long tail 
 
 | Component | Supported |
 |---|---|
-| DSH | `^0.3.0-rc.2` (verified on 0.3.0-rc.2) |
-| Node.js (tests/development) | >= 20 |
+| DSH | `^0.3.0-rc.2 \|\| ^0.4.0-alpha.1` (verified on 0.3.0-rc.4; 0.4.0-alpha.1 isolated bootstrap verified 2026-12-24) |
+| Node.js (tests/development) | >= 20 (CI: 20, 22, 24.22.3; DSH 0.4 preview requires Node `^24.22.3 \|\| >=26.13.1`) |
 | Runtime dependencies | none |
 
 ### Modes
@@ -36,11 +36,11 @@ The bundle patch inserts the row with id `lazy-tools-lite` and package name `dsh
 
 ### From a GitHub Release (no npm account required)
 
-1. Open the [v0.2.1 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.1) and download the source archive (or use the tag archive).
-2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.2.1` directory.
+1. Open the [v0.2.2 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.2) and download the source archive (or use the tag archive).
+2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.2.2` directory.
 3. Restart DSH. The bundle patch inserts the `lazy-tools-lite` row automatically.
 
-For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.2.1.tgz` to the installer.
+For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.2.2.tgz` to the installer.
 
 ## Configuration
 
@@ -110,6 +110,10 @@ GitHub Actions runs the same checks on Node 20 and 22 for pushes and pull reques
 - Standard-mode smoke test on DSH 0.3.0-rc.2 (2026-12-15): `tool_search({ queries: ["pdf"], limit: 2 })` reported `Still hidden: 219 of 219.`; activating `pdf_read_page` returned `Now callable: pdf_read_page. Still hidden: 218 of 219.` and a subsequent call reached the tool.
 - The current unit suite covers 19 cases, including deactivate/reset, empty `defer`, description refresh after `tools/change`, removal cleanup, same-tick coalescing, and deny-signature cache skips.
 - Deep PTC or other `run_code`-only presets may report `Still hidden: 0 of 0.`; that is expected because those presets compile their own tool catalog.
+
+### DSH 0.4.0-alpha.1 compatibility notes
+
+See [docs/dsh-0.4-alpha-compatibility.md](https://github.com/blmugknj/dsh-lazy-tools-lite/blob/main/docs/dsh-0.4-alpha-compatibility.md) for the 2026-12-24 compatibility audit: 0.4.0-alpha.1 keeps `tools.restrict`, `tools.names(scope)`, `tools.getAll(scope)`, `tools/change`, `agent/created`, `ctx.agents`, and `systemPrompt`. `engines.dsh` now explicitly covers both the 0.3 RC line and 0.4.0-alpha.1; release publishing still requires a live isolated smoke on the exact target build.
 
 ## License
 

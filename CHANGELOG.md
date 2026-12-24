@@ -2,6 +2,17 @@
 
 All notable changes to `dsh-lazy-tools-lite` are documented here.
 
+## [0.2.2] - 2026-12-24
+
+### Changed
+- Broaden `engines.dsh` to `^0.3.0-rc.2 || ^0.4.0-alpha.1` so DSH 0.4 preview builds are not rejected by the compatibility gate while keeping 0.3 RC support.
+- CI matrix now includes Node 24.22.3 (the minimum Node line required by DSH 0.4.0-alpha.1) alongside 20 and 22.
+
+### Added
+- `docs/dsh-0.4-alpha-compatibility.md`: audit notes for DSH 0.4.0-alpha.1, including verified API surfaces, engine gate, and future `deferLoading`/tool-update opportunities.
+
+No runtime behavior changes.
+
 ## [0.2.1] - 2026-12-16
 
 ### Changed
