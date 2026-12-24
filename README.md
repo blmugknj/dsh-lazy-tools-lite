@@ -78,6 +78,12 @@ Writing either `defer` or `noDefer` replaces the shipped preset completely. Writ
 
 `limit` defaults to 5 and is capped at 20. Matches are hidden tools only; already activated tools are not returned by keyword search.
 
+## Prefix caching and activation
+
+Hiding tools reduces the fixed schema payload each turn, but changing the visible tool set changes the request prefix. A local standard-mode measurement of a 24 -> 25 activation showed cacheRead 28,160 -> 15,360 and uncached input 319 -> 14,260 on the activation request; the next request recovered to 30,720 cached / 323 uncached. It is a one-time rebuild when the tool set changes, not a per-turn loss.
+
+Practical tips: pass multiple exact names in one `tool_search({ tool_names: [...] })` call; keep the activated set stable; avoid unnecessary `deactivate`/`reset`; in short sessions, only activate tools you will actually use in that session. See [docs/prefix-cache.md](https://github.com/blmugknj/dsh-lazy-tools-lite/blob/main/docs/prefix-cache.md) for the measured data and rough economics (not a bill).
+
 ## Rollback
 
 - Suppress only the injected prompt: set `injectPrompt: false` and restart.
