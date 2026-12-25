@@ -45,6 +45,208 @@ const DEFAULT_RESIDENT = [
 
 /** Deferred tools for the shipped default: everything not resident. */
 const DEFAULT_DEFER = ['Defer(*)'];
+const MAX_SEARCH_OFFSET = 10000;
+
+/**
+ * Capability words, not a list of plugins. An alias only earns score when the
+ * target word is actually present in the tool name or description.
+ */
+const SEARCH_ALIASES = {
+    video: ['视频', 'movie', 'clip', 'storyboard', 'caption'],
+    '视频': ['video', 'movie', 'clip', 'storyboard', 'caption'],
+    audio: ['音频', 'sound', 'music', 'voice', 'speech', 'transcript'],
+    '音频': ['audio', 'sound', 'music', 'voice', 'speech', 'transcript'],
+    '语音': ['voice', 'speech', 'audio', 'tts'],
+    '字幕': ['caption', 'subtitle', 'transcript'],
+    '转录': ['transcribe', 'transcription', 'transcript'],
+    image: ['图片', '图像', 'picture', 'photo', 'screenshot', 'drawing'],
+    '图片': ['image', 'picture', 'photo', 'screenshot', 'drawing'],
+    '图像': ['image', 'picture', 'photo'],
+    '截图': ['screenshot', 'screen', 'capture'],
+    '图表': ['chart', 'graph', 'diagram'],
+    '绘图': ['draw', 'drawing', 'canvas', 'diagram'],
+    '文档': ['document', 'doc', 'office', 'pdf', 'word', 'docx', 'markdown'],
+    document: ['文档', 'doc', 'office', 'pdf', 'word', 'docx', 'markdown'],
+    '文件': ['file', 'filesystem', 'directory', 'folder', 'glob', 'path'],
+    file: ['文件', 'filesystem', 'directory', 'folder', 'glob', 'path'],
+    '表格': ['spreadsheet', 'excel', 'xlsx', 'sheet', 'table'],
+    spreadsheet: ['表格', 'excel', 'xlsx', 'sheet', 'table'],
+    '网页': ['web', 'browser', 'page', 'url', 'fetch', 'http'],
+    web: ['网页', 'browser', 'page', 'url', 'fetch', 'http'],
+    '浏览器': ['browser', 'web', 'page', 'url'],
+    browser: ['浏览器', 'web', 'page', 'url'],
+    '搜索': ['search', 'find', 'lookup', 'query', 'grep'],
+    search: ['搜索', 'find', 'lookup', 'query', 'grep'],
+    '查找': ['search', 'find', 'grep', 'glob'],
+    '读取': ['read', 'open', 'load', 'fetch'],
+    '写入': ['write', 'edit', 'save', 'modify'],
+    '编辑': ['edit', 'modify', 'write'],
+    '终端': ['bash', 'shell', 'pwsh', 'terminal', 'command'],
+    '命令': ['command', 'bash', 'shell', 'pwsh', 'exec'],
+    '执行': ['run', 'exec', 'execute', 'bash', 'shell'],
+    '代码': ['code', 'source', 'programming', 'coding'],
+    '桌面': ['desktop', 'screen', 'gui', 'cua'],
+    '屏幕': ['screen', 'screenshot', 'display', 'desktop'],
+    '记忆': ['memory', 'remember', 'recall'],
+    '回忆': ['recall', 'remember', 'memory'],
+    '任务': ['task', 'todo', 'plan', 'job'],
+    '计划': ['plan', 'todo', 'task'],
+    '待办': ['todo', 'task'],
+    '测试': ['test', 'verify', 'check'],
+    '发布': ['publish', 'release', 'deploy'],
+    '部署': ['deploy', 'release', 'publish'],
+    '邮件': ['mail', 'email'],
+    '日程': ['calendar', 'schedule'],
+};
+
+const SEARCH_STOP_WORDS = new Set((
+    'a an the to of in on by and or for from with about at as is are be can could will would ' +
+    'please help me i want need use using tool app plugin some any what which where how this that it them ' +
+    'get show make do best new just only also there available useful support work now something today todays ' +
+    '帮我 请问 请帮 能否 可以 能不能 我要 想要 我想 需要 怎么 怎样 如何 有没有 有什么 哪些 一个 一下 一些 这个 那个 工具 插件 功能 支持 使用 用于'
+).split(/\s+/));
+
+const SEARCH_WORD_RE = /\p{Script=Han}+|(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}])+/gu;
+const HAS_HAN = /\p{Script=Han}/u;
+const HAN_SEGMENTER = typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter('zh', { granularity: 'word' })
+    : null;
+
+function singularSearchWord(word) {
+    if (!/^[a-z]{4,}$/.test(word)) return word;
+    if (/(?:ches|shes|sses|xes|zzes)$/.test(word)) return word.slice(0, -2);
+    if (word.length > 4 && word.endsWith('ies')) return word.slice(0, -3) + 'y';
+    if (word !== 'news' && /[^sui]s$/.test(word)) return word.slice(0, -1);
+    return word;
+}
+
+function normalizeSearchText(text) {
+    return String(text === undefined || text === null ? '' : text).normalize('NFKC')
+        .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
+        .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
+        .replace(/[_-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+}
+
+function searchWords(text) {
+    const words = [];
+    for (const match of normalizeSearchText(text).matchAll(SEARCH_WORD_RE)) {
+        const raw = match[0];
+        if (HAS_HAN.test(raw)) {
+            words.push(raw);
+            if (HAN_SEGMENTER !== null) {
+                for (const part of HAN_SEGMENTER.segment(raw)) {
+                    if (part.isWordLike && part.segment !== raw) words.push(part.segment);
+                }
+            }
+        } else {
+            words.push(singularSearchWord(raw));
+        }
+    }
+    return words;
+}
+
+const SEARCH_ALIAS_WORDS = new Map();
+for (const [key, aliases] of Object.entries(SEARCH_ALIASES)) {
+    const words = new Set();
+    for (const alias of aliases) {
+        for (const aliasWord of searchWords(alias)) words.add(aliasWord);
+    }
+    SEARCH_ALIAS_WORDS.set(key, Array.from(words));
+}
+
+function expandQueryTerms(query) {
+    const normalized = normalizeSearchText(query);
+    const base = new Set(searchWords(normalized));
+    const terms = new Set();
+    const add = function (word) {
+        if (word && !SEARCH_STOP_WORDS.has(word)) terms.add(word);
+    };
+    for (const term of base) {
+        add(term);
+        const aliases = SEARCH_ALIAS_WORDS.get(term);
+        if (aliases !== undefined) {
+            for (const aliasWord of aliases) add(aliasWord);
+        }
+    }
+    return { normalized: normalized, terms: Array.from(terms) };
+}
+
+function toolLeafName(toolName) {
+    const parts = String(toolName === undefined || toolName === null ? '' : toolName).split('__').filter(Boolean);
+    return parts.length > 0 ? parts[parts.length - 1] : String(toolName === undefined || toolName === null ? '' : toolName);
+}
+
+function leadSentence(text) {
+    const clean = String(text === undefined || text === null ? '' : text)
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const end = clean.match(/[。！？!?](?=\s|\p{Script=Han}|$)|\.(?=\s|$)/u);
+    return end ? clean.slice(0, end.index + 1).trim() : clean;
+}
+
+function summarizeDescription(text) {
+    const compact = leadSentence(text).replace(/\s+/g, ' ').trim();
+    if (compact.length <= DESCRIPTION_LIMIT) return compact;
+    const cut = compact.slice(0, DESCRIPTION_LIMIT - 3).trimEnd();
+    const lastSpace = cut.lastIndexOf(' ');
+    if (lastSpace > cut.length * 0.75 && !HAS_HAN.test(cut.slice(lastSpace))) {
+        return cut.slice(0, lastSpace).trimEnd() + '...';
+    }
+    return cut + '...';
+}
+
+function buildSearchIndex(toolName, description) {
+    const nameRaw = String(toolName === undefined || toolName === null ? '' : toolName);
+    const leafRaw = toolLeafName(nameRaw);
+    const descriptionText = String(description === undefined || description === null ? '' : description);
+    const namePhrase = normalizeSearchText(nameRaw);
+    const leafPhrase = normalizeSearchText(leafRaw);
+    const leadPhrase = normalizeSearchText(leadSentence(descriptionText));
+    const descriptionPhrase = normalizeSearchText(descriptionText);
+    return {
+        namePhrase: namePhrase,
+        leafPhrase: leafPhrase,
+        leadPhrase: leadPhrase,
+        descriptionPhrase: descriptionPhrase,
+        nameWords: new Set(searchWords(namePhrase)),
+        leafWords: new Set(searchWords(leafPhrase)),
+        leadWords: new Set(searchWords(leadPhrase)),
+        descriptionWords: new Set(searchWords(descriptionPhrase)),
+    };
+}
+
+function scoreSearchIndex(index, wanted) {
+    if (wanted.terms.length === 0) return 0;
+    let score = 0;
+    for (const term of wanted.terms) {
+        if (index.nameWords.has(term)) score += 10;
+        else if (index.namePhrase.includes(term)) score += 4;
+        if (index.leafWords.has(term)) score += 8;
+        else if (index.leafPhrase.startsWith(term)) score += 3;
+        if (index.leadWords.has(term)) score += 4;
+        else if (index.leadPhrase.includes(term)) score += 2;
+        if (index.descriptionWords.has(term)) score += 1;
+        else if (index.descriptionPhrase.includes(term)) score += 1;
+    }
+    const q = wanted.normalized;
+    if (q !== '') {
+        if (index.namePhrase === q) score += 40;
+        if (index.leafPhrase === q) score += 20;
+        else if (index.leafPhrase.startsWith(q)) score += 8;
+        if (index.leadPhrase.includes(q)) score += 4;
+        else if (index.descriptionPhrase.includes(q)) score += 2;
+    }
+    return score;
+}
+
+function scoreTool(toolName, description, query) {
+    return scoreSearchIndex(buildSearchIndex(toolName, description), expandQueryTerms(query));
+}
 
 export const name = 'lazy-tools-lite';
 // 'systemPrompt' is listed so cordis hands apply() a context whose prompt
@@ -142,6 +344,7 @@ function createState(tools, config, logger, scope) {
     const deferred = new Set();
     const activated = new Set();
     const descriptions = new Map();
+    const searchIndexes = new Map();
     const known = new Set();
     const registrations = [];
     let maskDisposer;
@@ -286,6 +489,7 @@ function createState(tools, config, logger, scope) {
                 if (present.has(toolName)) continue;
                 known.delete(toolName);
                 descriptions.delete(toolName);
+                searchIndexes.delete(toolName);
                 const removedDeferred = deferred.delete(toolName);
                 const removedActivated = activated.delete(toolName);
                 if (removedDeferred || removedActivated) needsMask = true;
@@ -377,26 +581,19 @@ function createState(tools, config, logger, scope) {
         return Math.min(parsed, MAX_SEARCH_LIMIT);
     }
 
-    function summarizeDescription(text) {
-        const compact = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim();
-        return compact.length <= DESCRIPTION_LIMIT ? compact : compact.slice(0, DESCRIPTION_LIMIT - 3) + '...';
+    function searchIndexFor(toolName) {
+        const description = descriptions.get(toolName) || '';
+        const cached = searchIndexes.get(toolName);
+        if (cached !== undefined && cached.description === description) return cached.index;
+        const index = buildSearchIndex(toolName, description);
+        searchIndexes.set(toolName, { description: description, index: index });
+        return index;
     }
 
-    function scoreTool(toolName, description, query) {
-        const name = toolName.toLowerCase();
-        const desc = description.toLowerCase();
-        const tokens = query.split(/\s+/).filter(Boolean);
-        let score = 0;
-        if (name === query) score += 30;
-        else if (name.indexOf(query) >= 0) score += 12;
-        if (desc.indexOf(query) >= 0) score += 4;
-        for (const token of tokens) {
-            if (name === token) score += 12;
-            else if (name.indexOf(token) === 0) score += 8;
-            else if (name.indexOf(token) >= 0) score += 5;
-            if (desc.indexOf(token) >= 0) score += 1;
-        }
-        return score;
+    function parseOffset(value) {
+        const parsed = typeof value === 'number' ? Math.floor(value) : Number.parseInt(String(value === undefined || value === null ? '' : value), 10);
+        if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+        return Math.min(parsed, MAX_SEARCH_OFFSET);
     }
 
     /**
@@ -409,6 +606,7 @@ function createState(tools, config, logger, scope) {
         const deactivateNames = Array.isArray(input.deactivate) ? input.deactivate.map(String) : [];
         const queries = Array.isArray(input.queries) ? input.queries.map(String) : [];
         const limit = parseLimit(input.limit);
+        const offset = parseOffset(input.offset);
 
         let deactivated = deactivate(deactivateNames);
         if (input.reset === true) {
@@ -426,12 +624,11 @@ function createState(tools, config, logger, scope) {
 
         const scores = new Map();
         for (const rawQuery of queries) {
-            const query = rawQuery.trim().toLowerCase();
-            if (query === '') continue;
+            const wanted = expandQueryTerms(rawQuery);
+            if (wanted.terms.length === 0) continue;
             for (const toolName of deferred) {
                 if (activated.has(toolName)) continue;
-                const description = descriptions.get(toolName) || '';
-                const score = scoreTool(toolName, description, query);
+                const score = scoreSearchIndex(searchIndexFor(toolName), wanted);
                 if (score > 0) scores.set(toolName, (scores.get(toolName) || 0) + score);
             }
         }
@@ -439,15 +636,17 @@ function createState(tools, config, logger, scope) {
             if (right[1] !== left[1]) return right[1] - left[1];
             return left[0].localeCompare(right[0]);
         });
-        const matches = ranked.slice(0, limit).map(function (entry) {
+        const matches = ranked.slice(offset, offset + limit).map(function (entry) {
             return { name: entry[0], description: summarizeDescription(descriptions.get(entry[0]) || '') };
         });
+        const nextOffset = offset + limit < ranked.length ? offset + limit : null;
 
         return {
             activated: activatedNow,
             deactivated: deactivated,
             matches: matches,
             matched_total: ranked.length,
+            next_offset: nextOffset,
             hidden_remaining: deferred.size - activated.size,
             hidden_total: deferred.size,
         };
@@ -459,7 +658,8 @@ function createState(tools, config, logger, scope) {
             name: 'tool_search',
             description:
                 'Search the tools this session hides until needed. Keyword queries return ranked summaries without activating anything; ' +
-                'activate exact hidden names with tool_names, or hide them again with deactivate/reset. ' +
+                'queries accept names, English words, Chinese capability words (for example 视频, 网页, 表格), camelCase and simple plurals; ' +
+                'activate exact hidden names with tool_names, or hide them again with deactivate/reset. Results can be paged with offset. ' +
                 'Use it when a task needs a capability you cannot see, such as video or audio processing, PDF reading, ' +
                 'office documents, browser automation, diagrams, desktop control or long-term memory.',
             parameters: {
@@ -473,13 +673,19 @@ function createState(tools, config, logger, scope) {
                     queries: {
                         type: 'array',
                         items: { type: 'string' },
-                        description: 'Keywords in any language, matched against hidden tool names and descriptions. Returns ranked candidates only.',
+                        description: 'Keywords in any language, matched against hidden tool names and descriptions (with capability-word aliases). Returns ranked candidates only.',
                     },
                     limit: {
                         type: 'integer',
                         minimum: 1,
                         maximum: MAX_SEARCH_LIMIT,
                         description: 'Maximum keyword matches to return (default 5, max 20).',
+                    },
+                    offset: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: MAX_SEARCH_OFFSET,
+                        description: 'Number of ranked matches to skip for pagination (default 0, max 10000).',
                     },
                     deactivate: {
                         type: 'array',
@@ -512,6 +718,10 @@ function createState(tools, config, logger, scope) {
                             lines.push('- ' + String(match && match.name) + summary);
                         }
                         lines.push('Activate with tool_search({ tool_names: [...] }) or defer_execute_tool({ name }).');
+                        const nextOffset = value !== null && typeof value === 'object' && typeof value.next_offset === 'number' ? value.next_offset : null;
+                        if (nextOffset !== null) {
+                            lines.push('More matches available: call tool_search with the same queries and offset: ' + String(nextOffset) + '.');
+                        }
                     } else if (lines.length === 0) {
                         lines.push('No hidden tool matched.');
                     }
@@ -783,4 +993,7 @@ export const __testing = {
     resolveConfig: resolveConfig,
     decideDeferred: decideDeferred,
     createState: createState,
+    scoreTool: scoreTool,
+    summarizeDescription: summarizeDescription,
+    expandQueryTerms: expandQueryTerms,
 };

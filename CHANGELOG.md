@@ -6,10 +6,14 @@ All notable changes to `dsh-lazy-tools-lite` are documented here.
 
 ### Changed
 - Prompt guidance now explicitly handles injected routing hints (for example `[envoy-link-routing]` from `envoy-dsh`) that name a tool hidden from the current list: search the name with `tool_search`, activate it, and call it on the next turn instead of calling the hidden tool directly.
+- `tool_search` now normalizes queries and tool text (NFKC, camelCase/snake_case/kebab-case splitting, simple English plural folding, Chinese word segmentation) and ranks name words, the MCP leaf name, the lead sentence and the rest of the description with capability-word aliases (视频→video, 网页→browser/web, 表格→spreadsheet/excel, 图片→image, and similar). Stop words such as “please/help/工具” no longer create false hits.
+- Keyword result summaries now use the cleaned lead sentence, cut near a word boundary at 180 characters instead of a raw slice that could contain schema/markup tails.
 
 ### Added
 - Tests for keeping Envoy routing tools resident via `noDefer` and for the prompt rule.
 - README section on coexistence with `envoy-dsh`, with the measured schema cost of making the three routing tools resident.
+- `tool_search` accepts `offset` (0–10000) and returns `next_offset`; rendered output tells the model how to fetch the next page without activating anything.
+- Regression tests for alias/term normalization, lead-sentence summaries and offset pagination (inspired by Shinki-DQ/dsh-toolbox's search design; no preset or lifecycle changes adopted).
 
 ## [0.2.2] - 2026-12-24
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { __testing } from '../index.js';
 
-const { decideDeferred, resolveConfig, createState, matches } = __testing;
+const { decideDeferred, resolveConfig, createState, matches, scoreTool, summarizeDescription, expandQueryTerms } = __testing;
 
 function fakeTools(names) {
     const all = new Map();
@@ -106,6 +106,49 @@ test('prompt tells the model to activate tools named by injected routing hints',
     assert.match(prompt, /tool_search\(\{ tool_names:/);
     assert.match(prompt, /defer_execute_tool/);
     assert.match(prompt, /自动注入/);
+});
+
+test('search expands Chinese capability words and normalizes names/camelCase/plurals', () => {
+    assert.ok(expandQueryTerms('视频').terms.includes('video'));
+    assert.ok(expandQueryTerms('网页').terms.includes('browser'));
+    assert.equal(expandQueryTerms('please help 视频').terms.includes('help'), false);
+    assert.ok(scoreTool('video_compose', 'Compose clips into a film.', '视频') > 0);
+    assert.equal(scoreTool('read', 'Read a file.', '视频'), 0);
+    assert.ok(scoreTool('runCode', 'Run codes.', 'run code') > 0);
+    assert.ok(scoreTool('mcp__envoy__envoy_read', 'Read a URL.', 'envoy_read') >
+        scoreTool('web_fetch', 'Read a URL.', 'envoy_read'));
+});
+
+test('summaries keep the lead sentence and trim long sentences near a word boundary', () => {
+    assert.equal(summarizeDescription('Read a page. It also does other things.'), 'Read a page.');
+    assert.equal(summarizeDescription('第一句介绍工具。第二句补充。'), '第一句介绍工具。');
+    const long = 'word '.repeat(80);
+    const summary = summarizeDescription(long);
+    assert.ok(summary.length <= 180);
+    assert.ok(summary.endsWith('...'));
+    assert.equal(summary.slice(0, -3).endsWith(' '), false);
+});
+
+test('keyword search pages with offset and next_offset without activating tools', () => {
+    const tools = fakeTools(['read', 'alpha_one', 'alpha_two', 'alpha_three']);
+    const state = createState(tools, resolveConfig(undefined), logger);
+    state.start();
+    const first = state.search({ queries: ['alpha'], limit: 1 });
+    assert.equal(first.activated.length, 0);
+    assert.equal(first.matches.length, 1);
+    assert.equal(first.matched_total, 3);
+    assert.equal(first.next_offset, 1);
+    const second = state.search({ queries: ['alpha'], limit: 1, offset: 1 });
+    assert.equal(second.matches.length, 1);
+    assert.notEqual(second.matches[0].name, first.matches[0].name);
+    assert.equal(second.next_offset, 2);
+    const third = state.search({ queries: ['alpha'], limit: 1, offset: 2 });
+    assert.equal(third.matches.length, 1);
+    assert.equal(third.next_offset, null);
+    const rendered = tools._registered.get('tool_search').output.render(
+        { queries: ['alpha'], limit: 1 }, first)[0].text;
+    assert.match(rendered, /offset: 1/);
+    state.dispose();
 });
 
 test('an empty defer list hides nothing', () => {

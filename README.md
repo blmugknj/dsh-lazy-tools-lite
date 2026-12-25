@@ -72,11 +72,15 @@ Writing either `defer` or `noDefer` replaces the shipped preset completely. Writ
 
 ## Tools and usage
 
-- `tool_search({ queries: ['ffmpeg'], limit: 5 })` returns ranked names and short descriptions without activating them.
+- `tool_search({ queries: ['ffmpeg'], limit: 5 })` returns ranked names and short descriptions without activating them. Queries are NFKC-normalized; snake_case, kebab-case and camelCase split into words; simple English plurals are folded; Chinese words are segmented; and a small capability-word alias table maps words such as 视频/网页/表格/图片 to the English words that tool descriptions actually use.
 - `tool_search({ tool_names: ['ffmpeg_probe'] })` or `defer_execute_tool({ name: 'ffmpeg_probe' })` activates an exact hidden tool; it is listed on the next request.
 - `tool_search({ deactivate: ['ffmpeg_probe'] })` hides an activated tool again; `tool_search({ reset: true })` hides every tool activated in this session.
 
-`limit` defaults to 5 and is capped at 20. Matches are hidden tools only; already activated tools are not returned by keyword search.
+`limit` defaults to 5 and is capped at 20. Pass `offset` (default 0, max 10000) to page through ranked matches; the result includes `next_offset` (or `null` on the last page) and the rendered text points to the next page with the same queries. Matches are hidden tools only; already activated tools are not returned by keyword search.
+
+Ranking gives the most weight to exact full names and name words (the leaf after `mcp__...__` counts separately), then the description's lead sentence, then the remaining description text. Summaries return the cleaned lead sentence, cut near a word boundary at 180 characters. Stop words (for example “please help”, 请问/工具) do not earn score. Aliases only connect a query word to words already present in the tool schema; they never create a hit on their own.
+
+Compared with [Shinki-DQ/dsh-toolbox](https://github.com/Shinki-DQ/dsh-toolbox), this plugin keeps its always-on `ctx.tools.restrict` mask and sticky activation (favouring prefix-cache stability), and borrows only the search approach: normalized terms, capability aliases, lead-sentence summaries and pagination. Toolbox's optional preset, per-turn borrow expiry and 30-minute `prepare` state machine are intentionally not copied.
 
 ## Prefix caching and activation
 
