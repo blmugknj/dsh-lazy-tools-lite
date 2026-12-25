@@ -84,6 +84,32 @@ Hiding tools reduces the fixed schema payload each turn, but changing the visibl
 
 Practical tips: pass multiple exact names in one `tool_search({ tool_names: [...] })` call; keep the activated set stable; avoid unnecessary `deactivate`/`reset`; in short sessions, only activate tools you will actually use in that session. See [docs/prefix-cache.md](https://github.com/blmugknj/dsh-lazy-tools-lite/blob/main/docs/prefix-cache.md) for the measured data and rough economics (not a bill).
 
+## Routing hints and hidden tools (envoy-dsh)
+
+Some plugins inject a message that names tools directly. For example, `envoy-dsh` adds an `[envoy-link-routing]` message telling the model to call `mcp__envoy__envoy_read` (then `envoy_expand` / `envoy_search`) when the user message contains a public link. Those tools are normally hidden by `Defer(*)`, so the model can follow the hint literally and call a tool that is not in its visible list.
+
+Observed in a real standard-mode session (DSH 0.3.0-rc.4): the initial header exposed 24 tools (including `tool_search`) and no Envoy tools; the model called `mcp__envoy__envoy_read` directly 3 times, got `UNKNOWN_TOOL` each time, and the 4th/5th calls were blocked by `dsh-process-guard` with `PROCESS_GUARD_STOP_AFTER_FAILURES`. After the model used `tool_search({ tool_names: [...] })` to activate the three Envoy tools (visible tools 24 → 27), five `envoy_read` calls and five `envoy_search` calls succeeded.
+
+The injected lazy-tools guidance already named the hidden tool "looks missing", but a concrete routing hint won over it. The prompt now has an explicit rule: if the turn contains an injected hint naming a tool that is not in the current list, call `tool_search({ queries: ['<keyword or tool name>'] })`, then `tool_search({ tool_names: [...] })` or `defer_execute_tool`, and call the tool on the next turn.
+
+Two ways to make the Envoy routing hint valid from the first turn:
+
+1. Keep the routing-target tools resident in `noDefer` (recommended if you open Douyin/Bilibili link tasks often):
+
+```yaml
+noDefer:
+  [
+    mcp__envoy__envoy_read,
+    mcp__envoy__envoy_expand,
+    mcp__envoy__envoy_search
+  ]
+```
+
+   From the same session's activated header, those three schemas total 8,484 serialized characters (about 2,121–2,424 tokens by a 4–3.5 chars/token estimate): `envoy_read` 7,134, `envoy_expand` 611, `envoy_search` 739. The rest of the long tail stays hidden.
+2. Rely on the prompt rule only (zero extra resident tokens; residual risk that a model still calls the hidden tool literally).
+
+`envoy_expand` returning `MCP_TOOL_ERROR: range_already_delivered` is an Envoy state error (the material was already delivered in full), not a lazy-loading failure. `dsh-process-guard` is expected to stop after 3 consecutive real tool errors; this plugin does not change that rule.
+
 ## Rollback
 
 - Suppress only the injected prompt: set `injectPrompt: false` and restart.

@@ -87,6 +87,27 @@ test('noDefer beats Defer(*)', () => {
     assert.equal(decideDeferred('write', config), true);
 });
 
+test('Envoy routing tools in noDefer stay visible while the long tail is hidden', () => {
+    const config = resolveConfig({
+        defer: ['Defer(*)'],
+        noDefer: ['mcp__envoy__envoy_read', 'mcp__envoy__envoy_expand', 'mcp__envoy__envoy_search'],
+    });
+    assert.equal(decideDeferred('mcp__envoy__envoy_read', config), false);
+    assert.equal(decideDeferred('mcp__envoy__envoy_expand', config), false);
+    assert.equal(decideDeferred('mcp__envoy__envoy_search', config), false);
+    assert.equal(decideDeferred('ffmpeg_probe', config), true);
+});
+
+test('prompt tells the model to activate tools named by injected routing hints', () => {
+    const prompt = __testing.PROMPT_SECTION;
+    assert.match(prompt, /\[envoy-link-routing\]/);
+    assert.match(prompt, /不要直接调用/);
+    assert.match(prompt, /tool_search\(\{ queries:/);
+    assert.match(prompt, /tool_search\(\{ tool_names:/);
+    assert.match(prompt, /defer_execute_tool/);
+    assert.match(prompt, /自动注入/);
+});
+
 test('an empty defer list hides nothing', () => {
     const config = resolveConfig({ defer: [] });
     assert.equal(decideDeferred('ffmpeg_probe', config), false);
