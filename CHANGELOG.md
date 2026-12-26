@@ -2,7 +2,7 @@
 
 All notable changes to `dsh-lazy-tools-lite` are documented here.
 
-## [Unreleased]
+## [0.2.3] - 2026-12-26
 
 ### Changed
 - Prompt guidance now explicitly handles injected routing hints (for example `[envoy-link-routing]` from `envoy-dsh`) that name a tool hidden from the current list: search the name with `tool_search`, activate it, and call it on the next turn instead of calling the hidden tool directly.

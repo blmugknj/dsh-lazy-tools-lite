@@ -36,11 +36,11 @@ The bundle patch inserts the row with id `lazy-tools-lite` and package name `dsh
 
 ### From a GitHub Release (no npm account required)
 
-1. Open the [v0.2.2 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.2) and download the source archive (or use the tag archive).
-2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.2.2` directory.
+1. Open the [v0.2.3 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.3) and download the source archive (or use the tag archive).
+2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.2.3` directory.
 3. Restart DSH. The bundle patch inserts the `lazy-tools-lite` row automatically.
 
-For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.2.2.tgz` to the installer.
+For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.2.3.tgz` to the installer.
 
 ## Configuration
 
