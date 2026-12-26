@@ -14,6 +14,8 @@ All notable changes to `dsh-lazy-tools-lite` are documented here.
 - README section on coexistence with `envoy-dsh`, with the measured schema cost of making the three routing tools resident.
 - `tool_search` accepts `offset` (0–10000) and returns `next_offset`; rendered output tells the model how to fetch the next page without activating anything.
 - Regression tests for alias/term normalization, lead-sentence summaries and offset pagination (inspired by Shinki-DQ/dsh-toolbox's search design; no preset or lifecycle changes adopted).
+- `scripts/usage-audit.mjs` (and `npm run audit`): read-only offline audit of recent DSH session logs that counts steps/tool calls, finds low-frequency initially-visible resident candidates using `calls = 0 or steps / calls > threshold` (default 7 days / 100, borrowed from dsh-capability-control), lists tools observed only after activation, and can write a JSON `--draft` artifact without ever editing profile/plugin config.
+- `test/usage-audit.test.mjs` covers windowing, threshold candidates, protected tools, zstd logs, sid filtering, missing roots and CLI argument parsing. The script is included in the npm package's `files`.
 
 ## [0.2.2] - 2026-12-24
 

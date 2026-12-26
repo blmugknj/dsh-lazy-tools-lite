@@ -136,9 +136,20 @@ npm run check            # syntax check
 npm pack --dry-run       # inspect published files
 node scripts/benchmark.mjs                 # P1-3 benchmark (search, coalescing, deny-signature cache)
 node scripts/measure-schema.mjs <session.jsonl[.zstd]>  # tool-schema size / rough token estimate (Node >= 22.15 for .zstd)
+node scripts/usage-audit.mjs --days 7      # read-only resident/noDefer usage audit from session logs
+node scripts/usage-audit.mjs --days 7 --json --draft usage-draft.json  # machine-readable draft (never edits config)
 ```
 
 GitHub Actions runs the same checks on Node 20 and 22 for pushes and pull requests.
+
+### Usage audit (optional, read-only)
+
+`scripts/usage-audit.mjs` (also `npm run audit`) scans DSH session logs under `$DSH_HOME/sessions` (default `~/.dsh/sessions`). It reads plain `.jsonl` and `.jsonl.zstd` logs (zstd needs Node.js with zlib zstd support, Node >= 22.15), counts `step/start` and `tool/call` in the requested window, and records the tool names in each session's first `request/header`.
+
+- Defaults: `--days 7`, `--threshold 100`. The low-frequency rule is borrowed from [dsh-capability-control](https://github.com/xinghui0liyue/dsh-capability-control): `calls = 0` or `steps / calls > threshold`. Low frequency is a hint, not a verdict; newly installed tools also look cold.
+- `lowFrequencyResident` lists initially-visible tools that meet that rule (excluding `run_code`, `tool_search`, `defer_execute_tool`), i.e. candidates to review before removing from `noDefer` / letting `Defer(*)` hide them. `observedNotInitial` lists tools only seen after activation or in sessions without an initial list.
+- `--sid SID`, `--threshold N`, `--days 0` (all history), `--sessions-root DIR`, `--json`, `--draft FILE`. The draft is an audit artifact only: it **never edits** `cordis.patch.yml`, `noDefer`, `defer`, or any plugin state. Review candidates yourself before editing config; changing the resident set changes the tools schema and causes one prefix-cache rebuild.
+- Compare the candidates against your actual profile `noDefer` list manually. This audit intentionally does not rewrite tool descriptions or hide system-prompt component docs (those belong to request-gateway features like capability-control's `components.hide` / `genui:cards` and `sessions` + `fishesFile` role overrides).
 
 ## Verification
 

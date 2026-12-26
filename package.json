@@ -18,8 +18,9 @@
     "dsh": "^0.3.0-rc.2 || ^0.4.0-alpha.1"
   },
   "scripts": {
-    "test": "node test/unit.test.mjs && node test/issue-triage.test.mjs",
-    "check": "node --check index.js && node --check scripts/issue-triage.mjs"
+    "test": "node test/unit.test.mjs && node test/issue-triage.test.mjs && node test/usage-audit.test.mjs",
+    "check": "node --check index.js && node --check scripts/issue-triage.mjs && node --check scripts/usage-audit.mjs",
+    "audit": "node scripts/usage-audit.mjs"
   },
   "exports": {
     ".": "./index.js",
@@ -33,7 +34,8 @@
     "icon.svg",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "scripts/usage-audit.mjs"
   ],
   "dsh": {
     "bundle": {
