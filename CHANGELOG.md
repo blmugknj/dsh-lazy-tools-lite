@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.1] - 2026-12-31
+
+### Changed
+- When lazy loading is disabled with `defer: []`, the settings page now shows an explicit **启用工具懒加载** button; saving resident tools no longer auto-enables lazy loading. README and UI behavior match the explicit enable flow.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
