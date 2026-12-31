@@ -38,11 +38,11 @@ The bundle patch inserts the row with id `lazy-tools-lite` and package name `dsh
 
 ### From a GitHub Release (no npm account required)
 
-1. Open the [v0.3.0 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.3) and download the source archive (or use the tag archive).
-2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.3.0` directory.
+1. Open the [v0.3.1 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.3.1) and download the source archive (or use the tag archive).
+2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.3.1` directory.
 3. Restart DSH. The bundle patch inserts the `lazy-tools-lite` row automatically.
 
-For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.3.0.tgz` to the installer.
+For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.3.1.tgz` to the installer.
 
 ## Configuration
 
@@ -50,7 +50,7 @@ For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-t
 
 Open **Settings → 工具懒加载**. The page lists the tools registered in the current DSH session, lets you search and check the tools that should stay always resident, and saves the result through DSH's `configEditor` API. Protected tools (`run_code`, `tool_search`, `defer_execute_tool`, `skill_search`) are shown as always visible and cannot be unchecked.
 
-The page writes a complete `noDefer` list and preserves `Defer(*)` so users do not need to know the preset-replacement rule below. If lazy loading was explicitly disabled with `defer: []`, saving from the page enables it with `Defer(*)` after the user clicks Save. No manual YAML edit or source patch is needed for normal use.
+The page writes a complete `noDefer` list and preserves `Defer(*)` so users do not need to know the preset-replacement rule below. If lazy loading was explicitly disabled with `defer: []`, the page shows a separate **启用工具懒加载** button. Click that first to restore `Defer(*)`; then choose and save resident tools. The Save buttons do not auto-enable lazy loading. No manual YAML edit or source patch is needed for normal use.
 
 ### YAML (advanced)
 
