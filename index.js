@@ -14,7 +14,7 @@
  */
 
 /** Tools this plugin may never hide. run_code is reserved by the host. */
-const RESERVED = new Set(['run_code', 'tool_search', 'defer_execute_tool']);
+const RESERVED = new Set(['run_code', 'tool_search', 'defer_execute_tool', 'skill_search']);
 const DEFAULT_SEARCH_LIMIT = 5;
 const MAX_SEARCH_LIMIT = 20;
 const DESCRIPTION_LIMIT = 180;
@@ -45,6 +45,7 @@ const DEFAULT_RESIDENT = [
 
 /** Deferred tools for the shipped default: everything not resident. */
 const DEFAULT_DEFER = ['Defer(*)'];
+const SETTINGS_ROUTE = '/plugins/dsh-lazy-tools-lite/settings';
 const MAX_SEARCH_OFFSET = 10000;
 
 /**
@@ -918,6 +919,173 @@ function injectPromptSection(ctx, config) {
     section(ctx);
 }
 
+function isLoopbackAddress(addr) {
+    return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function isAllowedHostname(hostname) {
+    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]' || hostname === '::1';
+}
+
+function sendJson(res, status, body) {
+    const payload = JSON.stringify(body);
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(payload), 'Cache-Control': 'no-store' });
+    res.end(payload);
+}
+
+function requireLoopback(req, res) {
+    if (!isLoopbackAddress(req.socket && req.socket.remoteAddress)) { sendJson(res, 403, { ok: false, error: 'forbidden' }); return false; }
+    const host = (req.headers && req.headers.host) || '';
+    let hostName = '';
+    try { hostName = new URL('http://' + host).hostname; } catch {}
+    if (!isAllowedHostname(hostName)) { sendJson(res, 403, { ok: false, error: 'host-not-trusted' }); return false; }
+    if (req.headers && req.headers.origin) {
+        let originName = '';
+        try { originName = new URL(req.headers.origin).hostname; } catch {}
+        if (!isAllowedHostname(originName)) { sendJson(res, 403, { ok: false, error: 'origin-not-trusted' }); return false; }
+    }
+    return true;
+}
+
+function readJsonBody(req, limit = 32768) {
+    return new Promise(function (resolve, reject) {
+        const chunks = []; let size = 0; let settled = false;
+        const fail = function (err) { if (!settled) { settled = true; reject(err); } };
+        req.on('data', function (chunk) { size += chunk.length; if (size > limit) { fail(Object.assign(new Error('请求体过大'), { status: 413 })); return; } chunks.push(chunk); });
+        req.on('end', function () { if (settled) return; settled = true; const text = Buffer.concat(chunks).toString('utf8').trim(); if (!text) { resolve({}); return; } try { const parsed = JSON.parse(text); resolve(parsed && typeof parsed === 'object' ? parsed : {}); } catch { reject(Object.assign(new Error('请求体不是合法 JSON'), { status: 400 })); } });
+        req.on('error', function (err) { fail(err); });
+    });
+}
+
+function namesFromTools(tools, scope) {
+    try {
+        if (tools && typeof tools.names === 'function') {
+            const view = tools.names(scope);
+            const names = view === undefined || view === null ? undefined : view.known !== undefined ? view.known : view.restrictable;
+            if (names instanceof Map) return new Set(names.keys());
+            if (names && typeof names[Symbol.iterator] === 'function') return new Set(names);
+        }
+        if (tools && typeof tools.view === 'function') {
+            const view = tools.view(scope);
+            const names = view && (view.knownNames !== undefined ? view.knownNames : view.restrictableNames);
+            if (names instanceof Map) return new Set(names.keys());
+            if (names && typeof names[Symbol.iterator] === 'function') return new Set(names);
+        }
+    } catch {}
+    return new Set();
+}
+
+function addToolDescriptions(tools, scope, out) {
+    try {
+        let definitions = [];
+        if (tools && typeof tools.getAll === 'function') definitions = tools.getAll(scope);
+        else if (tools && typeof tools.view === 'function') { const view = tools.view(scope); const visible = view && view.visible; if (visible instanceof Map) definitions = Array.from(visible.values()); else if (visible && typeof visible.values === 'function') definitions = Array.from(visible.values()); }
+        if (!Array.isArray(definitions)) return;
+        for (const definition of definitions) {
+            if (!definition || typeof definition.name !== 'string') continue;
+            out.set(definition.name, { name: definition.name, description: typeof definition.description === 'string' ? definition.description.slice(0, 180) : '' });
+        }
+    } catch {}
+}
+
+function collectRegisteredTools(ctx) {
+    const byName = new Map();
+    let agents = [];
+    try { agents = ctx.agents && typeof ctx.agents.list === 'function' ? ctx.agents.list() : []; } catch {}
+    for (const agent of Array.isArray(agents) ? agents : []) {
+        const tools = agent && agent.ctx && agent.ctx.tools;
+        if (!tools) continue;
+        for (const name of namesFromTools(tools, agent)) if (!byName.has(name)) byName.set(name, { name: name, description: '' });
+        addToolDescriptions(tools, agent, byName);
+    }
+    try {
+        const tools = ctx.tools;
+        if (tools) {
+            for (const name of namesFromTools(tools, undefined)) if (!byName.has(name)) byName.set(name, { name: name, description: '' });
+            addToolDescriptions(tools, undefined, byName);
+        }
+    } catch {}
+    return Array.from(byName.values()).sort(function (a, b) { return a.name.localeCompare(b.name); });
+}
+
+function buildSettingsPayload(rawConfig, ctx) {
+    const config = resolveConfig(rawConfig);
+    const tools = collectRegisteredTools(ctx);
+    return {
+        ok: true,
+        tools: tools.map(function (tool) {
+            const deferred = decideDeferred(tool.name, config);
+            return { name: tool.name, description: tool.description || '', resident: !deferred, deferred: deferred, protected: RESERVED.has(tool.name) };
+        }),
+        config: { defer: config.defer.slice(), noDefer: config.noDefer.slice(), injectPrompt: config.injectPrompt },
+        enabled: config.defer.some(function (value) { return value !== ''; }),
+        defaultResident: DEFAULT_RESIDENT.slice(),
+        protectedNames: Array.from(RESERVED),
+        canEdit: Boolean(ctx.fiber && ctx.fiber.entry && typeof ctx.get === 'function' && ctx.get('configEditor')),
+    };
+}
+
+function buildConfigUpdate(current, residentTools, knownNames, enable) {
+    if (!Array.isArray(residentTools)) throw Object.assign(new Error('residentTools 必须是工具名数组'), { status: 400 });
+    const selected = [];
+    const seen = new Set();
+    for (const raw of residentTools) {
+        if (typeof raw !== 'string') throw Object.assign(new Error('工具名必须是字符串'), { status: 400 });
+        const name = raw.trim();
+        if (!name || name.length > 240) throw Object.assign(new Error('工具名无效或过长'), { status: 400 });
+        if (!(knownNames instanceof Set)) knownNames = new Set(Array.isArray(knownNames) ? knownNames : []);
+        if (!knownNames.has(name) && !RESERVED.has(name)) throw Object.assign(new Error('未注册的工具：' + name), { status: 400 });
+        if (!seen.has(name)) { seen.add(name); selected.push(name); }
+    }
+    for (const protectedName of RESERVED) if (!seen.has(protectedName)) { seen.add(protectedName); selected.push(protectedName); }
+    const next = current && typeof current === 'object' ? { ...current } : {};
+    if (Array.isArray(current && current.defer) && current.defer.length === 0) {
+        if (enable !== true) throw Object.assign(new Error('工具懒加载当前已关闭，请先启用后再保存常驻工具'), { status: 409 });
+        next.defer = DEFAULT_DEFER.slice();
+    } else if (Array.isArray(current && current.defer)) next.defer = current.defer.slice();
+    else next.defer = DEFAULT_DEFER.slice();
+    next.noDefer = selected;
+    return next;
+}
+
+function makeSettingsHandler(ctx, rawConfig) {
+    return async function (req, res) {
+        if (!requireLoopback(req, res)) return;
+        if (req.method === 'GET') { sendJson(res, 200, buildSettingsPayload(rawConfig, ctx)); return; }
+        if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'method not allowed' }); return; }
+        let body;
+        try { body = await readJsonBody(req); } catch (error) { sendJson(res, error.status || 400, { ok: false, error: error.message || String(error) }); return; }
+        const entry = ctx.fiber && ctx.fiber.entry;
+        let editor;
+        try { editor = typeof ctx.get === 'function' ? ctx.get('configEditor') : undefined; } catch {}
+        if (!entry || !editor || typeof editor.edit !== 'function') { sendJson(res, 503, { ok: false, error: '当前 DSH profile 不支持保存配置' }); return; }
+        const knownNames = new Set(collectRegisteredTools(ctx).map(function (tool) { return tool.name; }));
+        if (knownNames.size === 0) { sendJson(res, 503, { ok: false, error: '当前没有可读取的工具列表，请先打开一个会话' }); return; }
+        try {
+            const updated = await editor.edit(entry, function (current) { return buildConfigUpdate(current, body.residentTools, knownNames, body.enable); });
+            sendJson(res, 200, { ok: true, config: resolveConfig(updated) });
+        } catch (error) {
+            sendJson(res, Number.isInteger(error && error.status) ? error.status : 409, { ok: false, error: error && error.message ? error.message : String(error) });
+        }
+    };
+}
+
+function registerSettingsRoutes(ctx, rawConfig) {
+    if (typeof ctx.inject !== 'function') return;
+    try {
+        ctx.inject(['webServer'], function (wctx) {
+            if (!wctx || typeof wctx.effect !== 'function') return;
+            wctx.effect(function () {
+                if (!wctx.webServer || typeof wctx.webServer.register !== 'function') return;
+                const dispose = wctx.webServer.register({ kind: 'exact', path: SETTINGS_ROUTE, auth: 'anonymous', handler: makeSettingsHandler(ctx, rawConfig) });
+                return function () { try { if (typeof dispose === 'function') dispose(); } catch {} };
+            }, 'lazy-tools-lite.settings');
+        });
+    } catch (error) {
+        try { ctx.logger.warn('lazy-tools-lite: settings route skipped: ' + describeError(error)); } catch {}
+    }
+}
+
 export function apply(ctx, rawConfig) {
     const config = resolveConfig(rawConfig);
     const states = new Map();
@@ -973,6 +1141,7 @@ export function apply(ctx, rawConfig) {
         ctx.logger.warn('lazy-tools-lite: reading the live agent registry failed: ' + describeError(error));
     }
     injectPromptSection(ctx, config);
+    registerSettingsRoutes(ctx, rawConfig);
 }
 
 /** Pure helpers exposed for the unit tests. */
@@ -989,4 +1158,8 @@ export const __testing = {
     scoreTool: scoreTool,
     summarizeDescription: summarizeDescription,
     expandQueryTerms: expandQueryTerms,
+    SETTINGS_ROUTE: SETTINGS_ROUTE,
+    collectRegisteredTools: collectRegisteredTools,
+    buildSettingsPayload: buildSettingsPayload,
+    buildConfigUpdate: buildConfigUpdate,
 };

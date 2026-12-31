@@ -1,6 +1,7 @@
 {
   "name": "dsh-lazy-tools-lite",
-  "version": "0.2.5",
+  "displayName": "工具懒加载",
+  "version": "0.3.0",
   "description": "Per-agent deferred tool loading for DeepSeek Harness: keeps long-tail tool schemas out of model context until loaded on demand.",
   "license": "MIT",
   "author": "dsh-lazy-tools-lite contributors",
@@ -18,17 +19,19 @@
     "dsh": "^0.3.0-rc.2 || ^0.4.0-alpha.1"
   },
   "scripts": {
-    "test": "node test/unit.test.mjs && node test/issue-triage.test.mjs && node test/usage-audit.test.mjs",
+    "test": "node test/unit.test.mjs && node test/settings.test.mjs && node test/issue-triage.test.mjs && node test/usage-audit.test.mjs",
     "check": "node --check index.js && node --check scripts/issue-triage.mjs && node --check scripts/usage-audit.mjs",
     "audit": "node scripts/usage-audit.mjs"
   },
   "exports": {
     ".": "./index.js",
+    "./client": "./lib/client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "lib",
     "cordis.patch.yml",
     "locale",
     "icon.svg",
@@ -40,6 +43,13 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
     }
   },
   "repository": {

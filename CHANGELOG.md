@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0] - 2026-12-31
+
+### Added
+- Settings section **工具懒加载** (`settings.section`) with tool search, resident-tool checkboxes, save and restore-default actions. Saves through `configEditor` with a complete `noDefer` list and preserves `Defer(*)`.
+- Protected `skill_search` from hiding when paired with `dsh-lazy-skills`; no manual `noDefer` edit is required.
+- Local-only settings API with host validation and tests for protected tools, config updates and disabled lazy-loading state.
+
 ## [0.2.5] - 2026-12-31
 
 ### Changed

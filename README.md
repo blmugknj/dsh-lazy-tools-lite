@@ -12,6 +12,8 @@ Per-agent deferred tool loading for DeepSeek Harness (DSH). Keeps the long tail 
 - Keyword search returns ranked summaries only (default 5, max 20), so a broad query cannot silently flood the context.
 - Deactivate or reset activated tools; late-registered tools are adopted on `tools/change`.
 - Zero runtime dependencies; no restart or session reload is needed after activation.
+- Companion-safe: `skill_search` is always kept visible, so installing `dsh-lazy-skills` and this plugin together works without editing `noDefer`.
+- Settings section **工具懒加载** lists registered tools so users can choose extra always-resident tools without hand-editing YAML.
 
 ## Compatibility
 
@@ -36,13 +38,21 @@ The bundle patch inserts the row with id `lazy-tools-lite` and package name `dsh
 
 ### From a GitHub Release (no npm account required)
 
-1. Open the [v0.2.3 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.3) and download the source archive (or use the tag archive).
-2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.2.3` directory.
+1. Open the [v0.3.0 release](https://github.com/blmugknj/dsh-lazy-tools-lite/releases/tag/v0.2.3) and download the source archive (or use the tag archive).
+2. Extract it, then in DSH open **Settings → Plugins → Add plugin** and choose the extracted `dsh-lazy-tools-lite-0.3.0` directory.
 3. Restart DSH. The bundle patch inserts the `lazy-tools-lite` row automatically.
 
-For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.2.3.tgz` to the installer.
+For a tarball, run `npm pack` in the checkout and pass the generated `dsh-lazy-tools-lite-0.3.0.tgz` to the installer.
 
 ## Configuration
+
+### Settings page
+
+Open **Settings → 工具懒加载**. The page lists the tools registered in the current DSH session, lets you search and check the tools that should stay always resident, and saves the result through DSH's `configEditor` API. Protected tools (`run_code`, `tool_search`, `defer_execute_tool`, `skill_search`) are shown as always visible and cannot be unchecked.
+
+The page writes a complete `noDefer` list and preserves `Defer(*)` so users do not need to know the preset-replacement rule below. If lazy loading was explicitly disabled with `defer: []`, saving from the page enables it with `Defer(*)` after the user clicks Save. No manual YAML edit or source patch is needed for normal use.
+
+### YAML (advanced)
 
 Override configuration on the `lazy-tools-lite` row in your profile's `cordis.patch.yml`:
 
@@ -60,7 +70,7 @@ Override configuration on the `lazy-tools-lite` row in your profile's `cordis.pa
 | `noDefer` | string[] | Tools that stay visible; always wins over `defer`. |
 | `injectPrompt` | boolean | Set `false` to skip the system prompt section (default `true`). |
 
-Writing either `defer` or `noDefer` replaces the shipped preset completely. Writing `defer: []` hides nothing and switches the plugin off: no mask, no meta tools, and no prompt section.
+Writing either `defer` or `noDefer` replaces the shipped preset completely. Writing `defer: []` hides nothing and switches the plugin off: no mask, no meta tools, and no prompt section. The settings page avoids both traps by always writing the full resident list together with `Defer(*)`.
 
 ### Shipped defaults
 
@@ -68,7 +78,7 @@ Writing either `defer` or `noDefer` replaces the shipped preset completely. Writ
 |---|---|
 | Deferred | `Defer(*)` — everything except the resident core |
 | Resident | `read`, `read_image`, `write`, `edit`, `glob`, `grep`, `bash`, `pwsh`, `skill`, `todo_write`, `ask_user`, `ask_user_question`, `ui_card`, `task_brief`, `project_cards`, `web_search`, `web_fetch`, `present` |
-| Never deferred | `run_code`, `tool_search`, `defer_execute_tool` |
+| Never deferred | `run_code`, `tool_search`, `defer_execute_tool`, `skill_search` |
 
 ## Tools and usage
 
