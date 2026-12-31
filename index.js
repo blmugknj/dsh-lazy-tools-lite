@@ -114,7 +114,7 @@ const HAN_SEGMENTER = typeof Intl.Segmenter === 'function'
 
 function singularSearchWord(word) {
     if (!/^[a-z]{4,}$/.test(word)) return word;
-    if (/(?:ches|shes|sses|xes|zzes)$/.test(word)) return word.slice(0, -2);
+    if (/(?:^statuses|ches|shes|sses|xes|zzes)$/.test(word)) return word.slice(0, -2);
     if (word.length > 4 && word.endsWith('ies')) return word.slice(0, -3) + 'y';
     if (word !== 'news' && /[^sui]s$/.test(word)) return word.slice(0, -1);
     return word;
@@ -656,12 +656,7 @@ function createState(tools, config, logger, scope) {
     function searchDefinition() {
         return {
             name: 'tool_search',
-            description:
-                'Search the tools this session hides until needed. Keyword queries return ranked summaries without activating anything; ' +
-                'queries accept names, English words, Chinese capability words (for example 视频, 网页, 表格), camelCase and simple plurals; ' +
-                'activate exact hidden names with tool_names, or hide them again with deactivate/reset. Results can be paged with offset. ' +
-                'Use it when a task needs a capability you cannot see, such as video or audio processing, PDF reading, ' +
-                'office documents, browser automation, diagrams, desktop control or long-term memory.',
+            description: 'Find hidden tools by name or keywords (English, Chinese, camelCase, simple plurals). Queries only rank; tool_names activates exact matches. Use offset to page and deactivate/reset to hide again.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -883,11 +878,9 @@ function attachAgent(ctx, agent, config, states) {
  */
 const PROMPT_SECTION = [
     '## 工具按需加载（lazy-tools）',
-    '部分工具默认隐藏以节省上下文。需要某个能力却看不到对应工具时（视频、PDF、图表、桌面控制、MCP 等），先查看当前会话实际可用的工具检索入口：',
-    '- 如果工具列表里有 `tool_search`：先用关键词搜索候选，再用 `tool_search({ tool_names: [...] })` 或 `defer_execute_tool` 激活；激活后的工具下一轮可用。',
-    '- 如果当前只能通过 `run_code` 调用工具（Deep PTC 模式），使用该模式提供的工具检索入口（例如 `deep_ptc_tools` 的 `search` / `load`），不要直接调用未暴露的 `tool_search`。',
-    '如果本轮消息（包括 `[envoy-link-routing]` 等自动注入的路由/工具提示）点名了某个工具，但该工具不在当前工具列表里：不要直接调用，也不要断定它没装；先用 `tool_search({ queries: [\'<关键词或工具名>\'] })` 找到候选，再用 `tool_search({ tool_names: [...] })` 或 `defer_execute_tool` 激活，下一轮再调用。',
-    '不要用 bash/grep/ls 猜某个插件或工具是否已安装；先查工具检索入口返回的名字。看不到的工具不等于不存在。',
+    '能力缺失或消息（含自动注入的 [envoy-link-routing]）点名的工具未暴露时，不要直接调用、断言未安装或用 bash/grep/ls 猜。',
+    '有 tool_search：用 tool_search({ queries: ["关键词或工具名"] }) 查候选，再用 tool_search({ tool_names: [...] }) 或 defer_execute_tool 激活，下一轮调用。',
+    '只有 run_code（Deep PTC）时用该模式的检索入口，如 deep_ptc_tools 的 search / load，不直接调用未暴露的 tool_search。',
 ].join('\n');
 
 /**

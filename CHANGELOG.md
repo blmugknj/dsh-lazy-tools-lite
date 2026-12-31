@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.5] - 2026-12-31
+
+### Changed
+- Shortened the injected lazy-tools prompt and `tool_search` description while preserving discovery, activation, pagination, and Deep PTC guidance.
+
+### Added
+- Added regression coverage that keeps the prompt and meta-tool schema text compact.
+
+## [0.2.4] - 2026-12-31
+
+### Fixed
+- Normalized `statuses` to `status`, so queries such as `statuses` match `job_status`.
+
 All notable changes to `dsh-lazy-tools-lite` are documented here.
 
 ## [0.2.3] - 2026-12-26

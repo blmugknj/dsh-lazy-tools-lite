@@ -106,6 +106,21 @@ test('prompt tells the model to activate tools named by injected routing hints',
     assert.match(prompt, /tool_search\(\{ tool_names:/);
     assert.match(prompt, /defer_execute_tool/);
     assert.match(prompt, /自动注入/);
+    assert.match(prompt, /deep_ptc_tools/);
+    assert.match(prompt, /下一轮/);
+});
+
+test('discovery guidance and both meta definitions stay compact', () => {
+    const tools = fakeTools(['read', 'ffmpeg_probe']);
+    const state = createState(tools, resolveConfig(), logger);
+    state.start();
+    let chars = __testing.PROMPT_SECTION.length;
+    for (const key of ['tool_search', 'defer_execute_tool']) {
+        const { name, description, parameters } = tools._registered.get(key);
+        chars += JSON.stringify({ name, description, parameters }).length;
+    }
+    state.dispose();
+    assert.ok(chars <= 1850, `discovery text: ${chars} chars`);
 });
 
 test('search expands Chinese capability words and normalizes names/camelCase/plurals', () => {
@@ -114,6 +129,8 @@ test('search expands Chinese capability words and normalizes names/camelCase/plu
     assert.equal(expandQueryTerms('please help 视频').terms.includes('help'), false);
     assert.ok(scoreTool('video_compose', 'Compose clips into a film.', '视频') > 0);
     assert.equal(scoreTool('read', 'Read a file.', '视频'), 0);
+    assert.ok(scoreTool('job_status', 'Shows job status', 'statuses') > 0);
+    assert.deepEqual(expandQueryTerms('statuses').terms, ['status']);
     assert.ok(scoreTool('runCode', 'Run codes.', 'run code') > 0);
     assert.ok(scoreTool('mcp__envoy__envoy_read', 'Read a URL.', 'envoy_read') >
         scoreTool('web_fetch', 'Read a URL.', 'envoy_read'));
