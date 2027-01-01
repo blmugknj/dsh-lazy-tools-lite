@@ -14,7 +14,7 @@
  */
 
 /** Tools this plugin may never hide. run_code is reserved by the host. */
-const RESERVED = new Set(['run_code', 'tool_search', 'defer_execute_tool', 'skill_search']);
+const RESERVED = new Set(['run_code', 'tool_search', 'defer_execute_tool', 'skill_search', 'lazy_tools_settings', 'lazy_skills_settings']);
 const DEFAULT_SEARCH_LIMIT = 5;
 const MAX_SEARCH_LIMIT = 20;
 const DESCRIPTION_LIMIT = 180;
@@ -1022,6 +1022,7 @@ function buildSettingsPayload(rawConfig, ctx) {
         defaultResident: DEFAULT_RESIDENT.slice(),
         protectedNames: Array.from(RESERVED),
         canEdit: Boolean(ctx.fiber && ctx.fiber.entry && typeof ctx.get === 'function' && ctx.get('configEditor')),
+        capabilities: { skillsTab: true },
     };
 }
 
@@ -1029,12 +1030,14 @@ function buildConfigUpdate(current, residentTools, knownNames, enable) {
     if (!Array.isArray(residentTools)) throw Object.assign(new Error('residentTools 必须是工具名数组'), { status: 400 });
     const selected = [];
     const seen = new Set();
+    const allowed = new Set(knownNames instanceof Set ? knownNames : Array.isArray(knownNames) ? knownNames : []);
+    for (const name of DEFAULT_RESIDENT) allowed.add(name);
+    for (const name of RESERVED) allowed.add(name);
     for (const raw of residentTools) {
         if (typeof raw !== 'string') throw Object.assign(new Error('工具名必须是字符串'), { status: 400 });
         const name = raw.trim();
         if (!name || name.length > 240) throw Object.assign(new Error('工具名无效或过长'), { status: 400 });
-        if (!(knownNames instanceof Set)) knownNames = new Set(Array.isArray(knownNames) ? knownNames : []);
-        if (!knownNames.has(name) && !RESERVED.has(name)) throw Object.assign(new Error('未注册的工具：' + name), { status: 400 });
+        if (!allowed.has(name)) throw Object.assign(new Error('未注册的工具：' + name), { status: 400 });
         if (!seen.has(name)) { seen.add(name); selected.push(name); }
     }
     for (const protectedName of RESERVED) if (!seen.has(protectedName)) { seen.add(protectedName); selected.push(protectedName); }
@@ -1067,6 +1070,49 @@ function makeSettingsHandler(ctx, rawConfig) {
         } catch (error) {
             sendJson(res, Number.isInteger(error && error.status) ? error.status : 409, { ok: false, error: error && error.message ? error.message : String(error) });
         }
+    };
+}
+
+async function runToolsSettingsAction(ctx, rawConfig, args) {
+    const action = args && typeof args.action === 'string' ? args.action : '';
+    if ((action === 'add' || action === 'remove' || action === 'set') && (!args || !Array.isArray(args.tools))) {
+        return { ok: false, error: 'tools must be an explicit array for action=' + action, text: 'Error: tools must be an explicit array (use tools: [] to clear)' };
+    }
+    const names = args && Array.isArray(args.tools) ? args.tools : [];
+    const registered = collectRegisteredTools(ctx);
+    const known = new Set(registered.map(function (tool) { return tool.name; }));
+    if (action === 'get') {
+        const cfg = resolveConfig(rawConfig);
+        return { ok: true, enabled: cfg.defer.some(function (value) { return value !== ''; }), residentTools: cfg.noDefer.slice(), tools: registered.map(function (tool) { return { name: tool.name, resident: !decideDeferred(tool.name, cfg), protected: RESERVED.has(tool.name) }; }), text: 'Resident tools: ' + (cfg.noDefer.join(', ') || '(none)') + '; available: ' + registered.length };
+    }
+    if (!['add', 'remove', 'set', 'reset'].includes(action)) return { ok: false, error: 'unknown action', text: 'Error: action must be get/add/remove/set/reset' };
+    const entry = ctx.fiber && ctx.fiber.entry;
+    let editor; try { editor = typeof ctx.get === 'function' ? ctx.get('configEditor') : undefined; } catch {}
+    if (!entry || !editor || typeof editor.edit !== 'function') return { ok: false, error: '当前 DSH profile 不支持保存配置', text: 'Error: configEditor unavailable' };
+    let updated;
+    try {
+        updated = await editor.edit(entry, function (current) {
+            const cfg = resolveConfig(current);
+            let selected;
+            if (action === 'reset') selected = DEFAULT_RESIDENT.slice();
+            else if (action === 'add') selected = cfg.noDefer.concat(names);
+            else if (action === 'remove') { const drop = new Set(names); selected = cfg.noDefer.filter(function (name) { return !drop.has(name); }); }
+            else selected = names;
+            return buildConfigUpdate(current, selected, known, false);
+        });
+    } catch (error) { return { ok: false, error: error && error.message ? error.message : String(error), text: 'Error: ' + (error && error.message ? error.message : String(error)) }; }
+    const cfg = resolveConfig(updated);
+    return { ok: true, residentTools: cfg.noDefer.slice(), text: 'Resident tools updated: ' + (cfg.noDefer.join(', ') || '(none)') };
+}
+
+function createToolsSettingsTool(ctx, rawConfig) {
+    return {
+        name: 'lazy_tools_settings',
+        description: 'Read or change tools kept always visible in DeepSeek Harness. Use action=get to inspect; add/remove/set/reset updates persistent profile config via configEditor (never edits plugin source).',
+        parameters: { type: 'object', additionalProperties: false, properties: { action: { type: 'string', enum: ['get', 'add', 'remove', 'set', 'reset'], description: 'get current settings; add/remove names; set full list; reset to defaults.' }, tools: { type: 'array', items: { type: 'string' }, description: 'Tool names for add/remove/set.' } }, required: ['action'] },
+        isConcurrencySafe: () => false,
+        output: { schema: { type: 'object', additionalProperties: true }, render: function (_args, value) { return asText(value && typeof value.text === 'string' ? value.text : JSON.stringify(value)); } },
+        execute: async function (args) { return runToolsSettingsAction(ctx, rawConfig, args); },
     };
 }
 
@@ -1142,6 +1188,13 @@ export function apply(ctx, rawConfig) {
     }
     injectPromptSection(ctx, config);
     registerSettingsRoutes(ctx, rawConfig);
+    if (ctx.tools && typeof ctx.tools.register === 'function' && typeof ctx.get === 'function' && ctx.fiber && ctx.fiber.entry) {
+        try {
+            const registerSettings = () => ctx.tools.register(createToolsSettingsTool(ctx, rawConfig));
+            if (typeof ctx.effect === 'function') ctx.effect(registerSettings, 'lazy-tools-lite.settings-tool');
+            else registerSettings();
+        } catch (error) { try { ctx.logger.warn('lazy-tools-lite: settings tool registration failed: ' + describeError(error)); } catch {} }
+    }
 }
 
 /** Pure helpers exposed for the unit tests. */
@@ -1162,4 +1215,6 @@ export const __testing = {
     collectRegisteredTools: collectRegisteredTools,
     buildSettingsPayload: buildSettingsPayload,
     buildConfigUpdate: buildConfigUpdate,
+    runToolsSettingsAction: runToolsSettingsAction,
+    createToolsSettingsTool: createToolsSettingsTool,
 };

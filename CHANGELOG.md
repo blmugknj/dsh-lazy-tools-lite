@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0] - 2027-01-01
+
+### Added
+- Unified **懒加载** settings section with **工具** / **技能** tabs when `dsh-lazy-skills` is installed; a single navigation entry replaces duplicate pages.
+- `lazy_tools_settings` agent tool for get/add/remove/set/reset of resident tools through `configEditor` (piconfig persistence, no source patching).
+
+### Changed
+- Settings section label and styling refreshed; protected settings tools remain visible.
+
 ## [0.3.1] - 2026-12-31
 
 ### Changed

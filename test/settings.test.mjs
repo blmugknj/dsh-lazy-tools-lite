@@ -88,7 +88,7 @@ test('buildConfigUpdate keeps full noDefer list, protected tools and other confi
     const known = new Set(['read', 'my_tool']);
     const next = buildConfigUpdate({ defer: ['Defer(*)'], noDefer: ['read'], injectPrompt: false, custom: 'keep' }, ['read', 'my_tool'], known, false);
     assert.deepEqual(next.defer, ['Defer(*)']);
-    assert.deepEqual(next.noDefer, ['read', 'my_tool', 'run_code', 'tool_search', 'defer_execute_tool', 'skill_search']);
+    assert.deepEqual(next.noDefer, ['read', 'my_tool', 'run_code', 'tool_search', 'defer_execute_tool', 'skill_search', 'lazy_tools_settings', 'lazy_skills_settings']);
     assert.equal(next.injectPrompt, false);
     assert.equal(next.custom, 'keep');
     assert.throws(() => buildConfigUpdate({}, ['unknown'], known, false), (e) => e.status === 400);
@@ -127,4 +127,45 @@ test('settings route GET and POST use configEditor and return errors without pre
     await handler(request('POST', { residentTools: ['does_not_exist'] }), res);
     assert.equal(res.status, 400);
     assert.equal(JSON.parse(res.body).ok, false);
+});
+
+test('lazy_tools_settings AI tool updates persistent config', async () => {
+    const tools = fakeTools();
+    let current = { defer: ['Defer(*)'], noDefer: ['read'], injectPrompt: false };
+    let edits = 0;
+    const ctx = {
+        agents: { list: () => [{ id: 'a', ctx: { tools } }] },
+        tools,
+        fiber: { entry: { id: 'lazy-tools-lite' } },
+        get: (key) => key === 'configEditor' ? { edit: async (_entry, fn) => { current = fn(current); edits++; return current; } } : undefined,
+    };
+    const tool = __testing.createToolsSettingsTool(ctx, current);
+    assert.equal(tool.name, 'lazy_tools_settings');
+    const added = await tool.execute({ action: 'add', tools: ['my_tool'] });
+    assert.equal(added.ok, true);
+    assert.ok(added.residentTools.includes('my_tool'));
+    assert.ok(added.residentTools.includes('skill_search'));
+    const removed = await tool.execute({ action: 'remove', tools: ['my_tool'] });
+    assert.equal(removed.ok, true);
+    assert.ok(!removed.residentTools.includes('my_tool'));
+    const reset = await tool.execute({ action: 'reset' });
+    assert.equal(reset.ok, true);
+    assert.ok(reset.residentTools.includes('lazy_tools_settings'));
+    assert.ok(edits >= 3);
+
+    const before = JSON.stringify(current);
+    const editsBefore = edits;
+    const missing = await tool.execute({ action: 'set' });
+    assert.equal(missing.ok, false);
+    assert.match(missing.error, /explicit array/);
+    assert.equal(edits, editsBefore);
+    assert.equal(JSON.stringify(current), before);
+    const missingAdd = await tool.execute({ action: 'add' });
+    assert.equal(missingAdd.ok, false);
+    assert.equal(edits, editsBefore);
+    assert.equal(JSON.stringify(current), before);
+    const clear = await tool.execute({ action: 'set', tools: [] });
+    assert.equal(clear.ok, true);
+    assert.ok(!clear.residentTools.includes('my_tool'));
+    assert.ok(clear.residentTools.includes('lazy_tools_settings'));
 });
